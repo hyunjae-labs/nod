@@ -1,0 +1,100 @@
+---
+name: nod
+description: Last step for web work that only the user can finish - hand it to their phone with a link. First do everything yourself, with whatever the user gave or allowed (ids, passport numbers, addresses, saved passwords, agreeing to notices, pressing buttons). Use nod when what is missing exists only with the user - a code sent to their phone, a CAPTCHA, an approval in an app, a password nobody gave or saved, a security keypad - or when the user asks to install nod or wants a login link. Korean triggers - "로그인 링크", "휴대폰으로 로그인", "인증번호", "캡차", "결제창", "넘겨받기", "nod 설치".
+---
+
+# nod
+
+The user opens a link on their phone, does the one step in the real page, and you carry on in the same tab. Assume they are away from the computer and only have the phone.
+
+## 0. Be on the user's side: do it yourself first
+
+nod is for the piece that is left over, not a way to hand work back. What the user asked for or allowed, you do, to the end. Every link costs them time, so it has to be the only way left.
+
+**You do, without asking again:**
+- Opening pages, menus, forms, searches, "confirm and continue", notices and terms that belong to what the user asked for.
+- Typing whatever the user gave you or told you to use, or that is in a place they let you read: names, birth dates, passport and ID numbers, addresses, phone numbers, booking numbers. If you know the value, never send a link for it and never list values for the user to type in.
+- Signing in with a password the user gave you or keeps where they told you to look (a password manager, a key store, a settings file), or with a login saved in nod. Put it straight into the page; never print it.
+- A code that arrives in a mailbox or place the user lets you read, for something they asked for.
+- Payments, orders, messages and cancellations the user asked for, as far as they said.
+
+**Which browser:** start in the one you already have, not in nod's: a browser the user is signed in to, or the Claude app's built-in browser. nod's own browser is for when a link is needed, because a link can only show a page that is open there. If you can see from the start that a login or payment needs the user's phone, open that site in nod's browser at once: a login does not carry over from one browser to another. With no other browser (a terminal session), nod's is fine for everything.
+
+**A link is right for** what exists only with the user: a code sent to their phone, a CAPTCHA (never solve or get around one yourself), an approval in an app, a fingerprint, a security keypad, a password nobody gave you or saved. Also when the user says they want to do it themselves.
+
+**Before you send one, check:**
+1. Did this work before? Use the same way and the same browser as then: look in the conversation and your notes. A browser the user is already signed in to comes before nod's.
+2. Did you try it in another browser you have? "The site blocks it" is only true after that (section 5).
+3. Is everything you can fill in filled in, so that only the one thing is left?
+
+Then say in one line what you tried and what exactly is left. Never blame the site or a rule for something you have not tried. If you did a thing for the user before, do it again now. If an instruction of your own really stops you from one thing, say so plainly at once, in one sentence, do all the rest yourself, and hand over only that thing: no wrong reasons and no detours. Never ask the user to send a password in the chat.
+
+## 1. The command
+
+- macOS, Linux: `~/.nod/bin/nod`
+- Windows (Git Bash): `~/.nod/bin/nod.cmd`
+
+Run it with `status`. If the file is missing or it says it is not running, install (no admin rights, nothing to click; the first time downloads up to about 200 MB, so run it with a timeout of 10 minutes). Tell the user in one line that you are setting it up.
+
+- macOS, Linux: `sh "${CLAUDE_PLUGIN_ROOT}/install.sh"`
+- Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/install.ps1"`
+
+It ends with "installed and running". Anything else it prints says the one thing to do: do it, or pass it on to the user. If it says this Claude runs in the cloud, tell the user that in their language and stop.
+
+## 2. Give the link
+
+Only after section 0. First open the step yourself and look: some sites refuse nod's browser (section 5), and then the link would only show the user an error.
+
+```
+~/.nod/bin/nod ask --why "예약을 확인하려고 해요" --open <address of the login page> --no-wait
+```
+
+`--why` is shown on the phone after "Claude": the end of that sentence, in the user's language (Korean "예약을 확인하려고 해요", English "wants to check your reservation"; in any other language write the whole sentence, starting with "Claude"). The rest of the page is Korean on a Korean phone and English on any other. Use the address of the page that needs the login, not the site's front page. For a page already open in nod's browser use `--match <part of its address or title>` instead of `--open`.
+
+**Send the link to the user at once, as the last thing in your message**, whole, with everything after `#`, on its own line. Say what they will do there and that it can be opened for 60 minutes, on one phone.
+
+**No link printed, but "done: signed in with the login the user saved"?** The user ticked "Sign in automatically next time" ("다음부터 자동으로 로그인") on the phone earlier, and nod signed in by itself. Do not send anything and do not run `wait`: look at the page and go on. If a link comes with the note that the saved login was typed in already, tell the user only the rest is left (a code, a CAPTCHA, an approval); if it says the site did not take it, tell them to type the current password.
+
+Then run the printed `nod wait <id>` **in the background** (Bash `run_in_background`), so your message reaches the user and you wake up when they are done. Do not touch that tab until then. No answer from the user is needed: `wait` tells you.
+
+## 3. When `wait` ends
+
+| Exit code | Meaning | Do |
+|---|---|---|
+| 0 | The user pressed done, or it went through | Look at the page: did it really move on? Then go on. If not, find out why and try it yourself before you `ask` again |
+| 2 | Not opened in time, or left | Ask whether to send a new link |
+| 3 | Not ready | Do what it printed |
+| 4 | Still waiting | `wait <id>` again |
+| 5 | The user pressed "I can't do this" ("못 하겠어요") | Ask what they saw |
+| 6 | Not possible from a phone | Offer the other ways it printed, first those that need only the phone |
+| 7 | The link changed | Send the new link it printed, then `wait <id>` |
+
+## 4. Go on in the same browser
+
+The login exists only in nod's own browser, not in the user's Chrome or another browser tool.
+
+- `nod read` prints the page's text, `nod shot page.jpg` takes a picture, `nod run "<javascript>"` runs in the page (click, fill in, follow a link), `nod open <url>` opens a page. With several tabs add `--match <text>`.
+- With Playwright: `nod browser` prints the address for `chromium.connectOverCDP`. Add `page.on("dialog", () => {})`, or Playwright answers the site's questions before the user can.
+- Driving a tab over CDP yourself: bring it to the front first (`Page.bringToFront`; Playwright `page.bringToFront()`). A tab behind another is not drawn, and a site can then stay on the old page as if it refused you. `nod read`, `shot`, `run` and `open` do this for you.
+- Before you make a link for a page, look at it with `nod shot`: the right page, nothing lying over it (a notice, a dark layer), and only the one thing left to do. Fix that first, then make the link, once.
+
+Saved logins: `nod saved` lists the sites (never passwords), `nod forget <site>` or `nod forget --all` deletes them; do that when the user asks. `nod ask --no-saved` gives a link without trying the saved one, for example to sign in with another account. A login gets into nod only when the user ticks the box on the phone; never read a password out of the page or nod's files.
+
+Logins are kept, so look first whether the page is still logged in before asking the user again. Then finish the job yourself: do not send the user back for steps you can do.
+
+## 5. When the site turns nod's browser away
+
+nod uses a browser of its own (Google's Chrome for Testing, fetched at install, nothing for the user to set up). Google's sign-in lets it in, and so do booking and government pages that refuse a browser started for automation; a site may still refuse one step although its other pages open: "Access Denied", 403, an endless check, or a login that fails with the right password. If the computer could not get that browser, nod uses the installed Chrome, which more sites turn away (`nod status` shows which; `nod install` tries again).
+
+**First make sure it is a refusal.** A page that just does not move on is usually something else: the tab is behind another one, a notice or dark layer covers it, or the click missed. Look with `nod shot`, bring the tab to the front, try again. One lookup page did not open only because the tab was hidden. An "Access Denied", a 403, or the same failure twice with the tab in front counts as a refusal, also when it reads like a passing fault: one site answered a lookup with "Error Processing Application. Please Try Again." twice, and gave the result at once in an ordinary browser with the same values.
+
+So go to the step itself first, with `nod open` or `nod run` and look with `nod read` or `nod shot`. If it is refused, do not reload it over and over and do not try to disguise the browser. In this order:
+
+1. **Another browser tool you have** (the Claude app's built-in browser, Claude in Chrome). It may be let in where nod is not. Do everything you can there, typing in what you know included (section 0). A login made in nod does not carry over, and a nod link cannot show that browser: if a step only the user can do is left, have them do it in that window if they are at the computer, otherwise go on to 2 and 3.
+2. **Another way the site offers** that you can do: another login method, its other booking page.
+3. **An ordinary link to the page for the user's own phone browser**, with everything the address can hold already filled in (date, time, number of people), and the few taps left, in order. This is not a nod link: you will not see when they are done, so ask them to tell you, then check the result yourself (confirmation page or mail).
+4. **At the computer**: `nod at-computer <url>`, only if they are there.
+
+Tell the user in one line what refused and which way you took. Do not hand them a step you can still do in another browser.
+
+More: `${CLAUDE_PLUGIN_ROOT}/README.md`.

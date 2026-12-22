@@ -1,0 +1,17 @@
+{
+  "name": "nod",
+  "version": "2.4.0",
+  "description": "Claude gets stuck. You give the nod.",
+  "type": "module",
+  "bin": {
+    "nod": "cli/nod.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "e2e": "node test/e2e.mjs"
+  },
+  "license": "MIT"
+}

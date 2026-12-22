@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<title>nod · Claude 도와주기</title>
+<style>
+:root{--bg:#fff;--ink:#191f28;--sub:#6b7684;--line:#e5e8eb;--soft:#f9fafb;--field:#f2f4f6;--blue:#3182f6;--blue-soft:#e8f3ff;--ok:#00b36b;--ok-soft:#e5f8ef;--warn:#f59f00;--warn-soft:#fff3e0;--hint:#fff8e1;--hint-line:#ffe58f;--err:#f04452}
+@media (prefers-color-scheme:dark){:root{--bg:#17171c;--ink:#f2f4f6;--sub:#9ea7b3;--line:#2c2c35;--soft:#202027;--field:#26262e;--blue:#4e93f8;--blue-soft:#1b2a40;--ok-soft:#163327;--warn-soft:#3a2a12;--hint:#2f2a18;--hint-line:#5a4a1a}}
+*{box-sizing:border-box;min-width:0;margin:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{word-break:keep-all;overflow-wrap:break-word;background:var(--bg);color:var(--ink);font:1.0625rem/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+.screen{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:16px;padding:max(16px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+.screen[hidden]{display:none}
+.site{display:flex;align-items:center;gap:10px;background:var(--soft);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.site .lock{width:28px;height:28px;border-radius:8px;background:var(--blue-soft);display:grid;place-items:center;flex:none}
+.site b{font-size:1.0625rem;letter-spacing:-.2px;display:block;word-break:normal;overflow-wrap:normal;line-height:1.3}
+.site small{color:var(--sub);font-size:.8125rem;display:block;overflow-wrap:anywhere}
+h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margin-top:12px}
+.lead{color:var(--sub);font-size:1rem}
+.fields{display:flex;flex-direction:column;gap:16px}
+.field label{display:block;font-size:.875rem;color:var(--sub);margin-bottom:8px}
+.box{display:flex;align-items:center;gap:8px;background:var(--field);border-radius:14px;border:2px solid transparent;min-height:58px;padding:0 6px 0 16px}
+.box:focus-within{border-color:var(--blue);background:var(--bg)}
+.box input{flex:1;width:100%;border:0;background:none;color:var(--ink);font:inherit;font-size:1.125rem;min-height:54px;outline:none;padding:0}
+.box input:focus-visible{outline:none}
+.box input::placeholder{color:#adb5bd}
+.box button{border:0;background:none;color:var(--blue);font:inherit;font-size:.9375rem;font-weight:600;min-height:44px;padding:0 10px;flex:none}
+.otp{position:relative;display:flex;gap:8px}
+.otp .cell{flex:1;aspect-ratio:.85;max-height:72px;border-radius:14px;background:var(--field);display:grid;place-items:center;font-size:1.75rem;font-weight:700;border:2px solid transparent}
+.otp .cell.on{background:var(--bg);border-color:var(--blue)}
+.otp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;color:transparent;caret-color:transparent;border:0;background:none}
+.grow{flex:1 1 auto;min-height:8px}
+.cta{display:block;width:100%;min-height:58px;border:0;border-radius:16px;background:var(--blue);color:#fff;font:inherit;font-size:1.125rem;font-weight:700;letter-spacing:-.2px;padding:12px}
+.cta:disabled{opacity:.5}
+.cta.ghost{background:transparent;color:var(--sub);font-size:1rem;font-weight:600;min-height:48px}
+.keep{display:flex;gap:12px;align-items:center;min-height:44px;font-size:1rem}
+.keep[hidden]{display:none}
+.keep input{width:24px;height:24px;flex:none;margin:0;accent-color:var(--blue)}
+.keep small{display:block;color:var(--sub);font-size:.875rem}
+.two{display:flex;gap:12px;flex-wrap:wrap}
+.two .cta{flex:1 1 120px;width:auto}
+.note{font-size:.875rem;color:var(--sub);text-align:center;overflow-wrap:anywhere}
+.alert{background:#fdecee;color:#c0213a;border-radius:12px;padding:10px 12px;font-size:.9375rem;overflow-wrap:anywhere}
+@media (prefers-color-scheme:dark){.alert{background:#3a1d22;color:#ff8a99}}
+.hint{display:flex;gap:8px;align-items:flex-start;background:var(--hint);border:1px solid var(--hint-line);border-radius:12px;padding:10px 12px;font-size:.9375rem}
+.shot{border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
+.shot img{width:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
+#s-screen{gap:12px}
+body.kb #s-screen .hint,body.kb .two,body.kb #s-screen .site small{display:none}
+body.kb #s-screen .site{padding:6px 12px}
+.opts{display:flex;flex-direction:column;gap:8px}
+.opts button{min-height:54px;border:2px solid transparent;border-radius:14px;background:var(--field);color:var(--ink);font:inherit;text-align:left;padding:10px 16px}
+.opts button.on{border-color:var(--blue);background:var(--blue-soft);font-weight:700}
+.opts button:disabled{opacity:.4}
+.pickfile{position:relative;overflow:hidden;display:grid;place-items:center;text-align:center}
+.pickfile input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px}
+.shot .wait{position:absolute;inset:0;display:grid;place-items:center;color:#6b7684;font-size:1rem;line-height:1.5;background:#fff}
+#typer{position:fixed;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;border:0;padding:0}
+.big{width:88px;height:88px;border-radius:50%;display:grid;place-items:center;margin:12vh auto 0;flex:none}
+.center{text-align:center}
+.dots span{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--blue);margin:0 3px;animation:b 1.2s infinite}
+.dots span:nth-child(2){animation-delay:.2s}.dots span:nth-child(3){animation-delay:.4s}
+@keyframes b{50%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.dots span{animation:none}}
+.spin{width:44px;height:44px;border-radius:50%;border:4px solid var(--blue-soft);border-top-color:var(--blue);animation:r 1s linear infinite}
+@keyframes r{to{transform:rotate(360deg)}}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media (orientation:landscape) and (max-height:500px){.big{margin-top:4vh}.otp .cell{max-height:56px}}
+</style></head><body>
+<input id="typer" aria-hidden="true" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" tabindex="-1">
+
+<section class="screen center" id="s-connect">
+  <div class="big" style="background:var(--blue-soft)"><div class="spin" aria-hidden="true"></div></div>
+  <h1>연결하는 중이에요</h1>
+  <p class="lead">잠시만 기다려 주세요.</p>
+</section>
+
+<section class="screen" id="s-card" hidden>
+  <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small class="title"></small></div></div>
+  <h1 id="card-h"></h1>
+  <p class="lead" id="card-why"></p>
+  <p class="alert" id="card-alert" hidden></p>
+  <div class="fields" id="card-fields"></div>
+  <label class="keep" id="card-keep" hidden><input type="checkbox" id="keep"><span>다음부터 자동으로 로그인<small>비밀번호를 컴퓨터에 암호화해 저장해요</small></span></label>
+  <div class="grow"></div>
+  <button class="cta" id="card-go"></button>
+  <button class="cta ghost" id="card-screen">화면을 보고 직접 하기</button>
+</section>
+
+<section class="screen" id="s-screen" hidden>
+  <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small>실제 화면을 보는 중</small></div></div>
+  <p class="hint"><span aria-hidden="true">👆</span><span id="hint-text">화면에서 칸을 누르고 바로 쓰면 돼요.</span></p>
+  <p class="alert" id="screen-alert" hidden></p>
+  <div class="shot" id="shot"><img id="shot-img" alt="컴퓨터의 화면"><div class="wait" id="shot-wait">화면을 불러오는 중</div></div>
+  <div class="grow"></div>
+  <div class="two"><button class="cta ghost" id="screen-done">다 했어요</button><button class="cta ghost" id="screen-cant">못 하겠어요</button></div>
+</section>
+
+<section class="screen" id="s-pick" hidden>
+  <h1 id="pick-h"></h1>
+  <p class="lead" id="pick-p" hidden></p>
+  <div class="opts" id="pick-body"></div>
+  <div class="grow"></div>
+  <button class="cta" id="pick-go" hidden>고르기</button>
+  <button class="cta ghost" id="pick-cancel">돌아가기</button>
+</section>
+
+<section class="screen center" id="s-done" hidden>
+  <div class="big" style="background:var(--ok-soft)"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#00b36b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+  <h1>끝났어요</h1>
+  <p class="lead">Claude가 이어서 할게요.<br>이 창은 닫아도 돼요.</p>
+  <p class="note" id="done-what"></p>
+  <div class="grow"></div>
+  <button class="cta ghost" id="done-undo">아직 안 끝났어요</button>
+</section>
+
+<section class="screen center" id="s-lost" hidden>
+  <div class="big" style="background:var(--warn-soft)"><svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#f59f00" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M2 8.5a15 15 0 0 1 20 0M5.5 12a10 10 0 0 1 13 0M9 15.5a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1.2" fill="#f59f00"/></svg></div>
+  <h1>컴퓨터와 연결이<br>잠깐 끊겼어요</h1>
+  <p class="lead">다시 연결하고 있어요 <span class="dots" aria-hidden="true"><span></span><span></span><span></span></span><br>쓰던 내용은 그대로 있어요.</p>
+  <div class="grow"></div>
+  <button class="cta" id="lost-retry">지금 다시 연결</button>
+  <p class="note">계속 안 되면 컴퓨터가 켜져 있는지 확인해 주세요.</p>
+</section>
+
+<section class="screen center" id="s-end" hidden>
+  <div class="big" style="background:var(--field)"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#8b95a1" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M8 8l8 8M16 8l-8 8"/></svg></div>
+  <h1 id="end-h">이 링크는 끝났어요</h1>
+  <p class="lead" id="end-p">Claude에게 새 링크를 달라고 하세요.</p>
+</section>
+
+<script>
+/*KEYS_JS*/
+(() => {
+  const $ = (id) => document.getElementById(id);
+  // The phone's language decides: Korean, or English for everyone else. Every sentence is written in Korean in the code
+  // (here and in daemon.mjs) and looked up in this list just before it is shown; what the site itself says stays as it is.
+  const KO = /^ko/i.test(navigator.language || "");
+  const EN = {
+    __proto__: null,
+    "nod · Claude 도와주기": "nod · Help Claude",
+    "연결하는 중이에요": "Connecting",
+    "잠시만 기다려 주세요.": "Just a moment.",
+    "다음부터 자동으로 로그인": "Sign in automatically next time",
+    "비밀번호를 컴퓨터에 암호화해 저장해요": "Your password is stored encrypted on your computer",
+    "화면을 보고 직접 하기": "Show the full page",
+    "실제 화면을 보는 중": "Live view of the page",
+    "화면에서 칸을 누르고 바로 쓰면 돼요.": "Tap a field on the page and type.",
+    "컴퓨터의 화면": "The page on your computer",
+    "화면을 불러오는 중": "Loading the page",
+    "다 했어요": "I'm done",
+    "못 하겠어요": "I can't do this",
+    "고르기": "Choose",
+    "돌아가기": "Back",
+    "끝났어요": "All done",
+    "Claude가 이어서 할게요.": "Claude will take it from here.",
+    "이 창은 닫아도 돼요.": "You can close this page.",
+    "아직 안 끝났어요": "I'm not done yet",
+    "컴퓨터와 연결이": "Lost connection",
+    "잠깐 끊겼어요": "to your computer",
+    "다시 연결하고 있어요": "Reconnecting",
+    "쓰던 내용은 그대로 있어요.": "What you typed is still here.",
+    "지금 다시 연결": "Reconnect now",
+    "계속 안 되면 컴퓨터가 켜져 있는지 확인해 주세요.": "If this keeps happening, check that your computer is on.",
+    "이 링크는 끝났어요": "This link has ended",
+    "Claude에게 새 링크를 달라고 하세요.": "Ask Claude for a new link.",
+    "다 끝났어요": "All done",
+    "Claude가 이어서 하고 있어요. 이 창은 닫아도 돼요.": "Claude is taking it from here. You can close this page.",
+    "이미 끝난 링크예요": "This link was already used",
+    "다른 창에서 이어서 하고 있어요": "Open in another window",
+    "암호화되지 않은 주소예요": "This address is not encrypted",
+    "받은 인증번호를 넣어 주세요": "Enter the code you received",
+    "{0} 로그인이 필요해요": "Sign in to {0}",
+    "이 칸을 채워 주세요": "Fill this in",
+    "주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.": "The address changed to {0}. Check that this is the right site.",
+    "확인": "Confirm",
+    "로그인": "Sign in",
+    "다음": "Next",
+    "보내기": "Send",
+    "카카오": "Kakao",
+    "네이버": "Naver",
+    "구글": "Google",
+    "애플": "Apple",
+    "쿠팡": "Coupang",
+    "토스": "Toss",
+    "이 사이트": "this site",
+    "비밀번호": "Password",
+    "입력": "Your answer",
+    "보기": "Show",
+    "숨기기": "Hide",
+    "인증번호": "Code",
+    "연결이 잠깐 끊겼어요. 다시 연결되면 한 번 더 눌러 주세요.": "The connection dropped for a moment. Tap again once it is back.",
+    "확인하고 있어요": "Checking",
+    "화면의 '{0}'을(를) 눌러서 이어서 해 보세요.": "Try “{0}” on the page.",
+    "화면에 다른 로그인 방법이 있으면 골라 주세요.": "If the page offers another way to sign in, choose that.",
+    "없으면 '못 하겠어요'를 눌러 주세요. Claude가 다른 길을 찾을게요.": "If there is none, tap “I can't do this” and Claude will find another way.",
+    "이 사이트는 이 브라우저로 로그인하는 것을 막고 있어요.": "This site does not allow signing in from this browser.",
+    "이 방법은 컴퓨터에 보안 프로그램이나 인증서가 있어야 해요.": "This way needs a security program or certificate on the computer.",
+    "지문이나 패스키는 여기서 쓸 수 없어요.": "Fingerprints and passkeys do not work here.",
+    "이 단계는 카메라가 필요해요. 이 사이트의 휴대폰 앱이나 휴대폰 브라우저에서 해 주세요. '못 하겠어요'를 누르면 Claude에게 알려요.": "This step needs a camera. Do it in the site's own app or in your phone's browser. Tap “I can't do this” to let Claude know.",
+    "휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.": "Approve it in the app on your phone. This page moves on by itself.",
+    "올릴 파일을 골라 주세요": "Choose files to upload",
+    "올릴 사진이나 파일을 골라 주세요": "Choose a photo or file to upload",
+    "사진·파일 고르기": "Choose photo or file",
+    "하나를 골라 주세요": "Choose one",
+    "(빈 칸)": "(blank)",
+    "시간을 골라 주세요": "Choose a time",
+    "날짜를 골라 주세요": "Choose a date",
+    "파일이 너무 커요. 50MB보다 작은 파일을 골라 주세요.": "That file is too big. Choose one under 50 MB.",
+    "보내는 중에 연결이 끊겼어요. 다시 골라 주세요.": "The connection dropped while sending. Choose the file again.",
+    "보내고 있어요 {0}%": "Sending {0}%",
+    "글자를 쓰려면 그 칸을 한 번 더 눌러 주세요.": "Tap the field once more to type.",
+    "이미 다른 곳에서 쓰고 있는 링크예요": "This link is in use somewhere else",
+    "처음 연 앱이나 휴대폰에서 이어서 해 주세요.": "Continue in the app or on the phone that opened it first.",
+    "다음부터 이 사이트는 자동으로 로그인해요.": "Next time this site signs in automatically.",
+    "{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.": "{0} · finished at {1}. If you got a new link, open that one.",
+    "그 페이지가 닫혔어요": "That page was closed",
+    "컴퓨터가 늦게 답해요. 잠시 뒤 다시 눌러 주세요.": "Your computer is slow to answer. Try again in a moment.",
+    "잘 안 됐어요. 한 번 더 눌러 주세요.": "That did not work. Tap once more.",
+    "저장된 비밀번호로는 로그인되지 않았어요. 지금 쓰는 비밀번호를 넣어 주세요.": "The saved password did not work. Enter your current password.",
+    "화면이 멈춰서 다시 불러오고 있어요. 잠시만 기다려 주세요.": "The page froze and is loading again. Just a moment.",
+    "사이트가 오래 걸리고 있어요. 화면을 보고 다 됐으면 '다 했어요'를 눌러 주세요.": "The site is taking a while. If the page looks finished, tap “I'm done”.",
+    "화면을 보고, 다 됐으면 '다 했어요'를 눌러 주세요. 할 일이 남았으면 이어서 하면 돼요.": "If the page looks finished, tap “I'm done”. If something is left, just continue.",
+    "아직 다음 화면으로 넘어가지 않았어요. 넣은 내용이 맞는지 확인하고 다시 해 주세요.": "The page has not moved on. Check what you entered and try again.",
+    "화면이 멈춰서 같은 페이지를 새로 열었어요. 하던 단계가 처음으로 돌아갔어요. 다시 해 주세요.": "The page froze, so it was opened again. It is back at the first step. Please start over.",
+    "화면이 멈춰서 같은 페이지를 새로 열었어요. 넣던 내용이 있으면 다시 넣어 주세요.": "The page froze, so it was opened again. Enter anything you had typed once more.",
+    "화면이 바뀌어서 아무것도 넣지 않았어요. 다시 확인하고 넣어 주세요.": "The page changed, so nothing was entered. Check it and try again."
+  };
+  const T = (s, ...a) => (KO ? s : EN[s] ?? s)?.replace(/\{(\d)\}/g, (x, i) => a[i] ?? x);
+  // Written by the agent in the user's language: "Claude가 예약을 확인하려고 해요", "Claude wants to check ...", or a whole sentence.
+  const whyLine = (w) => !w ? "" : /^Claude/i.test(w) ? w : (/[가-힣]/.test(w) ? "Claude가 " : "Claude ") + w;
+  document.documentElement.lang = KO ? "ko" : "en";
+  if (!KO) {
+    document.title = T(document.title);
+    for (const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); w.nextNode();) { const n = w.currentNode, s = n.nodeValue.trim(); if (EN[s]) n.nodeValue = n.nodeValue.replace(s, () => EN[s]); }
+    for (const e of document.querySelectorAll("[alt]")) e.alt = T(e.alt);
+  }
+  const screens = ["s-connect", "s-card", "s-screen", "s-pick", "s-done", "s-lost", "s-end"];
+  const show = (id) => { for (const s of screens) $(s).hidden = s !== id; window.scrollTo(0, 0); };
+
+  // The key: from the link (#k=...) the first time, then from this tab's storage, so a reload or a trip to the SMS
+  // app keeps working. The address bar loses it right away.
+  // Preview of every screen, only when the page is opened as a local file (design checks, never over the network).
+  const demo = location.protocol === "file:" && new URLSearchParams(location.search).get("demo");
+  if (demo) {
+    const q = new URLSearchParams(location.search);
+    const host = q.get("host") || "accounts.example.com";
+    const alert = q.get("alert") || "";
+    const base = { host, title: KO ? "예시 계정" : "Example account", why: KO ? "예약을 확인하려고 해요." : "wants to check your reservation." };
+    const S = {
+      connect: () => show("s-connect"),
+      card: () => onMessage({ t: "state", step: "login", ...base, alert, fields: [{ fid: 0, label: KO ? "아이디 또는 이메일" : "Username or email", kind: "username", value: "user@example.com" }, { fid: 1, label: "비밀번호", kind: "password" }], keep: "off" }),
+      otp: () => onMessage({ t: "state", step: "otp", ...base, alert, fields: [{ fid: 0, label: "인증번호", kind: "otp", max: 6 }] }),
+      screen: () => { onMessage({ t: "state", step: "screen", ...base, note: alert }); $("shot-wait").hidden = true; $("shot-img").src = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="390" height="780"><rect width="390" height="780" fill="#fff"/><text x="24" y="60" font-size="22" font-family="sans-serif">' + (KO ? "보안 문자 입력" : "Security check") + '</text><rect x="24" y="90" width="342" height="110" rx="10" fill="#eef1f4"/><text x="80" y="165" font-size="46" font-family="Georgia">7 K 2 Q 9</text><rect x="24" y="222" width="342" height="52" rx="10" fill="#fff" stroke="#3182f6" stroke-width="2"/><rect x="24" y="292" width="342" height="52" rx="10" fill="#fee500"/></svg>'); },
+      pick: () => { onMessage({ t: "state", step: "screen", ...base, fields: [] }); pick({ t: "pick", kind: "select", label: KO ? "카드사" : "Card", options: (KO ? ["카드사를 골라 주세요", "국민카드", "신한카드", "현대카드", "삼성카드"] : ["Choose a card", "Visa", "Mastercard", "Amex"]).map((text, i) => ({ i, text, on: i === 2 })) }); },
+      file: () => { onMessage({ t: "state", step: "screen", ...base, fields: [] }); pick({ t: "file" }); },
+      done: () => { setSite(base); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", host, KO ? "오후 7:29" : "7:29 PM"); show("s-done"); },
+      lost: () => show("s-lost"),
+      end: () => end("이 링크는 끝났어요", "Claude에게 새 링크를 달라고 하세요."),
+    };
+    setTimeout(() => (S[demo] || S.connect)(), 20);
+    window.__demo = true;
+  }
+  let keyB64 = demo ? null : new URLSearchParams(location.hash.slice(1)).get("k");
+  // It stays in the address until the first thing is done here, so "open in Safari" from another app's browser works.
+  const hideKey = () => { if (location.hash) history.replaceState(null, "", location.pathname); };
+  const slot = "hk" + location.pathname;
+  if (keyB64) { try { sessionStorage.setItem(slot, keyB64); } catch {} }
+  else { try { keyB64 = sessionStorage.getItem(slot); } catch {} }
+  // Another link opened in this same tab: start over with it, never keep showing the old one.
+  const other = () => { const n = new URLSearchParams(location.hash.slice(1)).get("k"); if (!demo && n && n !== keyB64) location.reload(); };
+  addEventListener("hashchange", other);
+  addEventListener("pageshow", other);
+  const end = (h, p) => { $("end-h").textContent = T(h); $("end-p").textContent = T(p); show("s-end"); stop = true; hideKey(); };
+  if (!keyB64 && !demo) return end("이 링크는 끝났어요", "Claude에게 새 링크를 달라고 하세요.");
+
+  let k = null, ws = null, ready = false, stop = false, finished = false, retry = 0, lostTimer = null, again = null, current = null, live = false;
+  // Sealing is asynchronous: one queue per connection keeps what is typed in order. False when not connected.
+  const send = (msg) => {
+    const c = ws;
+    if (!c || c.readyState !== 1 || !c.conn) return false;
+    if (!/^(hello|view|seen|ping)$/.test(msg.op)) hideKey();
+    c.q = c.q.then(async () => { const t = await seal(k, "p", c.conn, ++c.seq, msg); if (c.readyState === 1) c.send(t); });
+    return true;
+  };
+  // This phone's own secret: the first phone to open the link keeps it, so a copied link is no use to anyone else.
+  let device = null;
+  try { device = localStorage.getItem("hd"); } catch {}
+  if (!device && !demo) { device = b64u(crypto.getRandomValues(new Uint8Array(24))); try { localStorage.setItem("hd", device); } catch {} }
+  const NEW = "Claude에게 새 링크를 달라고 하세요.";
+
+  // Digits only when the field takes nothing but a phone number: "이메일 또는 휴대전화" (Google), "아이디 또는 전화번호" (Naver) take letters.
+  const PHONE = /전화|휴대폰|핸드폰|phone|mobile/i;
+  const keysFor = (label) => /e-?mail|이메일|메일/i.test(label) ? "email" : /아이디|계정|\bid\b|user|account|login|name|이름/i.test(label) || !PHONE.test(label) ? "text" : "tel";
+  async function connect() {
+    if (stop) return;
+    if (!k) { try { k = await derive(keyB64); } catch { return end("이 링크는 끝났어요", "Claude에게 새 링크를 달라고 하세요."); } }
+    clearTimeout(again);
+    const c = ws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws");
+    c.binaryType = "arraybuffer"; c.frames = 0;
+    c.seq = 0; c.inSeq = 0; c.conn = null; c.q = Promise.resolve(); c.inQ = Promise.resolve();
+    let ok = false;
+    async function receive(data) {
+      if (c !== ws) return;
+      c.heard = Date.now();
+      if (typeof data !== "string") {
+        const f = await openBytes(k, c.conn, data);
+        if (f.seq <= c.frames) return;
+        c.frames = f.seq;
+        await frame(f.bytes);
+        send({ op: "seen" });
+        return;
+      }
+      if (!c.conn) { // before the handshake: the computer's random number, once
+        const raw = JSON.parse(data);
+        if (raw.t !== "nonce") return;
+        const proof = await prove(k, raw.n);
+        c.send(JSON.stringify({ id: k.id, proof }));
+        c.conn = raw.n;
+        send({ op: "hello", device, ...room() });
+        return;
+      }
+      if (!ok) { // the only other thing said in the clear: no
+        const raw = JSON.parse(data);
+        if (raw.t === "deny") return raw.why === "done" ? end("다 끝났어요", "Claude가 이어서 하고 있어요. 이 창은 닫아도 돼요.") : raw.why === "finished" ? end("이미 끝난 링크예요", NEW) : end("이 링크는 끝났어요", NEW);
+      }
+      let o;
+      try { o = await open(k, "c", c.conn, data); } catch { return; }
+      if (o.seq <= c.inSeq) return;
+      c.inSeq = o.seq;
+      if (!ok) { ok = true; ready = true; retry = 0; clearTimeout(lostTimer); }
+      onMessage(o.msg);
+    }
+    c.onmessage = (ev) => { c.inQ = c.inQ.then(() => receive(ev.data)).catch(() => {}); };
+    c.onclose = (ev) => {
+      if (stop || c !== ws) return;
+      if (ev.code === 4001) return end("다른 창에서 이어서 하고 있어요", "이 창은 닫아도 돼요.");
+      ready = false;
+      if (finished) { stop = true; $("done-undo").hidden = true; return; }
+      clearTimeout(lostTimer);
+      lostTimer = setTimeout(() => { if (!stop && !ready) show("s-lost"); }, 1500); // short blips stay invisible
+      again = setTimeout(connect, Math.min(4000, 500 * 2 ** retry++));
+    };
+  }
+
+  // Is the connection really alive? After the phone slept a socket can look open and be dead.
+  function probe() {
+    const c = ws;
+    if (stop || finished || !c) return;
+    if (c.readyState > 1) { retry = 0; return connect(); }
+    if (c.readyState !== 1 || !c.conn) return;
+    const t = Date.now();
+    send({ op: "ping" });
+    setTimeout(() => { if (c === ws && !stop && (c.heard || 0) < t) { ws = null; try { c.close(); } catch {} ready = false; retry = 0; connect(); } }, 3000);
+  }
+
+  // ---- screens ---------------------------------------------------------------------------------------------
+  const setSite = (m) => { for (const e of document.querySelectorAll(".host")) e.textContent = (m.host || "").replace(/\./g, ".\u200b"); for (const e of document.querySelectorAll(".title")) e.textContent = m.secure === false ? T("암호화되지 않은 주소예요") : m.title || ""; for (const e of document.querySelectorAll(".lock")) e.style.visibility = m.secure === false ? "hidden" : ""; };
+  const lockSvg = '';
+
+  const only = (m) => m.step === "form" && m.fields.length === 1 && m.fields[0].kind === "username"; // the id first, the password next
+  function cardFor(m) {
+    current = m;
+    setSite(m);
+    const otp = m.step === "otp";
+    const fields = otp ? m.fields.filter((f) => f.kind === "otp") : m.fields;
+    $("card-h").textContent = otp ? T("받은 인증번호를 넣어 주세요") : m.step === "login" || only(m) ? T("{0} 로그인이 필요해요", siteName(m)) : T("이 칸을 채워 주세요");
+    $("card-why").textContent = whyLine(m.why);
+    $("card-why").hidden = !m.why;
+    const say = [m.moved && T("주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.", m.moved), T(m.note || m.alert)].filter(Boolean).join(" ");
+    $("card-alert").hidden = !say;
+    $("card-alert").textContent = say;
+    $("card-go").textContent = otp ? T("확인") : m.step === "login" ? T("로그인") : only(m) ? T("다음") : T("보내기");
+    const box = $("card-fields");
+    // The same card again (a reconnect, a message from the site): keep what was typed.
+    const card = [m.host, m.step, ...fields.map((f) => f.label + f.kind)].join("|");
+    $("card-keep").hidden = !m.keep;
+    if (box.dataset.card !== card) $("keep").checked = m.keep === "on";
+    const kept = box.dataset.card === card ? [...box.querySelectorAll("input")].map((i) => i.value) : [];
+    box.dataset.card = card;
+    box.textContent = "";
+    fields.forEach((f, j) => { const el = otp ? otpField(f) : textField(f); box.appendChild(el); if (kept[j]) el.querySelector("input").value = kept[j]; });
+    show("s-card");
+    const first = box.querySelector("input");
+    if (first && document.activeElement !== first && kept.length) first.focus();
+  }
+
+  function siteName(m) {
+    const h = (m.host || "").replace(/^www\./, "");
+    const known = { "kakao.com": "카카오", "naver.com": "네이버", "google.com": "구글", "apple.com": "애플", "coupang.com": "쿠팡", "toss.im": "토스" };
+    for (const d in known) if (h === d || h.endsWith("." + d)) return T(known[d]);
+    const parts = h.split(":")[0].split(".");
+    if (/^\d+$/.test(parts[parts.length - 1])) return T("이 사이트"); // an IP address
+    const sl = /^(co|or|go|ac|ne|re|pe|com|net|org|gov|edu)$/.test(parts[parts.length - 2] || "") && (parts[parts.length - 1] || "").length === 2;
+    const name = parts[parts.length - (sl ? 3 : 2)] || "";
+    return name && name.length <= 12 ? name : T("이 사이트");
+  }
+
+  function textField(f) {
+    const wrap = document.createElement("div");
+    wrap.className = "field";
+    const id = "f" + f.fid;
+    const label = document.createElement("label");
+    label.htmlFor = id;
+    label.textContent = T(f.label || (f.kind === "password" ? "비밀번호" : "입력"));
+    const b = document.createElement("div");
+    b.className = "box";
+    const i = document.createElement("input");
+    i.id = id;
+    i.dataset.fid = f.fid;
+    i.autocapitalize = "off"; i.autocorrect = "off"; i.spellcheck = false;
+    if (f.kind === "password") { i.type = "password"; i.autocomplete = "current-password"; }
+    else if (f.kind === "username") { const k = keysFor(f.label); i.type = k === "email" && !PHONE.test(f.label) ? "email" : "text"; i.autocomplete = "username"; i.inputMode = k; }
+    else { i.type = "text"; i.autocomplete = "off"; if (f.numeric) i.inputMode = "numeric"; }
+    if (f.secret) i.dataset.secret = 1;
+    if (f.max) i.maxLength = f.max;
+    if (f.value) i.value = f.value;
+    i.enterKeyHint = "go";
+    i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    b.appendChild(i);
+    if (f.kind === "password") {
+      const eye = document.createElement("button");
+      eye.type = "button"; eye.textContent = T("보기");
+      eye.onclick = () => { i.type = i.type === "password" ? "text" : "password"; eye.textContent = i.type === "password" ? T("보기") : T("숨기기"); i.focus(); };
+      b.appendChild(eye);
+    }
+    wrap.append(label, b);
+    return wrap;
+  }
+
+  function otpField(f) {
+    const n = f.max && f.max <= 8 ? f.max : 6;
+    const wrap = document.createElement("div");
+    wrap.className = "otp";
+    const cells = [];
+    for (let j = 0; j < n; j++) { const c = document.createElement("div"); c.className = "cell"; cells.push(c); wrap.appendChild(c); }
+    const i = document.createElement("input");
+    i.dataset.fid = f.fid;
+    i.type = "text"; i.inputMode = "numeric"; i.autocomplete = "one-time-code"; i.maxLength = n; i.pattern = "[0-9]*";
+    i.setAttribute("aria-label", T(f.label || "인증번호"));
+    const paint = () => { const v = i.value.replace(/\s/g, ""); cells.forEach((c, j) => { c.textContent = v[j] || ""; c.classList.toggle("on", j === Math.min(v.length, n - 1) && document.activeElement === i); }); if (v.length === n) go(); };
+    i.addEventListener("input", paint); i.addEventListener("focus", paint); i.addEventListener("blur", paint);
+    i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+    wrap.appendChild(i);
+    setTimeout(paint);
+    return wrap;
+  }
+
+  let going = false;
+  async function go() {
+    if (going) return;
+    const values = {};
+    for (const i of $("card-fields").querySelectorAll("input")) if (i.value) values[i.dataset.fid] = i.value;
+    if (!Object.keys(values).length) return;
+    // Not connected: keep what was typed, say so, and let the user press again.
+    if (!send({ op: "fill", values, host: current.host, keep: !!current.keep && $("keep").checked })) { $("card-alert").textContent = T("연결이 잠깐 끊겼어요. 다시 연결되면 한 번 더 눌러 주세요."); $("card-alert").hidden = false; return; }
+    going = true;
+    $("card-go").disabled = true;
+    $("card-go").textContent = T("확인하고 있어요");
+    probe(); // the fields are emptied only when the computer says it has them
+  }
+  function got() { for (const i of $("card-fields").querySelectorAll("input")) if (i.type === "password" || i.dataset.secret || i.autocomplete === "one-time-code") i.value = ""; }
+
+  // ---- live screen --------------------------------------------------------------------------------------------
+  const typer = $("typer");
+  function screenFor(m) {
+    current = m;
+    setSite(m);
+    const say = [m.moved && T("주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.", m.moved), T(m.note || m.alert)].filter(Boolean).join(" ");
+    $("screen-alert").hidden = !say;
+    $("screen-alert").textContent = say;
+    // Steps this phone cannot do: why, and one thing to do.
+    const way = (m.others || []).length ? T("화면의 '{0}'을(를) 눌러서 이어서 해 보세요.", m.others[0]) : T("화면에 다른 로그인 방법이 있으면 골라 주세요.");
+    const cant = T("없으면 '못 하겠어요'를 눌러 주세요. Claude가 다른 길을 찾을게요.");
+    const no = {
+      browser: `${T("이 사이트는 이 브라우저로 로그인하는 것을 막고 있어요.")} ${way} ${cant}`,
+      program: `${T("이 방법은 컴퓨터에 보안 프로그램이나 인증서가 있어야 해요.")} ${way} ${cant}`,
+      passkey: `${T("지문이나 패스키는 여기서 쓸 수 없어요.")} ${way} ${cant}`,
+      camera: T("이 단계는 카메라가 필요해요. 이 사이트의 휴대폰 앱이나 휴대폰 브라우저에서 해 주세요. '못 하겠어요'를 누르면 Claude에게 알려요."),
+    }[m.blocked];
+    $("screen-done").hidden = !!no;
+    if (no) { $("screen-alert").textContent = no; $("screen-alert").hidden = false; }
+    $("hint-text").textContent = m.approve ? T("휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.") : T("화면에서 칸을 누르고 바로 쓰면 돼요.");
+    if (!live) { $("shot-wait").hidden = false; $("shot-wait").textContent = T("화면을 불러오는 중"); }
+    live = true;
+    if ($("s-pick").hidden) show("s-screen");
+    fit();
+  }
+  // The free space for the picture: the visible screen (it shrinks when the keyboard opens) less what is around it.
+  const vv = window.visualViewport;
+  function room() {
+    const h = vv ? vv.height : innerHeight, w = Math.min(document.documentElement.clientWidth, 1400) - 40;
+    const kb = document.activeElement === typer && screen.height - h > 260 && innerWidth < innerHeight;
+    document.body.classList.toggle("kb", kb);
+    let used = kb ? 78 : 230;
+    const box = $("s-screen");
+    if (!box.hidden) { used = 0; for (const e of box.children) if (e.id !== "shot" && !e.classList.contains("grow") && e.offsetHeight) used += e.offsetHeight + 12; used += 48; }
+    return { w: Math.round(w), h: Math.round(Math.max(kb ? 180 : 320, h - used)) };
+  }
+  let fitTimer = null, sentRoom = "";
+  function fit() {
+    clearTimeout(fitTimer);
+    fitTimer = setTimeout(() => { if (!live) return; const r = room(), k = r.w + "x" + r.h; $("shot").style.minHeight = r.h + "px"; if (k !== sentRoom && send({ op: "view", ...r })) sentRoom = k; if (document.body.classList.contains("kb")) scrollTo(0, 0); }, 120);
+  }
+  (vv || window).addEventListener("resize", fit);
+  let lastUrl = null;
+  // Shown before the next one is asked for.
+  async function frame(bytes) {
+    const u = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })), i = $("shot-img");
+    i.src = u;
+    try { await i.decode(); } catch {}
+    if (lastUrl) URL.revokeObjectURL(lastUrl);
+    lastUrl = u;
+    $("shot-wait").hidden = true;
+  }
+  // Fingers on the picture. One finger still: a tap. One finger moving: drag or scroll (the computer decides by what
+  // is under it). Holding: press and hold. Two fingers: zoom, here on the phone only.
+  const img = $("shot-img"), fingers = new Map();
+  let start = null, holdT = null, lastMove = 0, zoom = { k: 1, x: 0, y: 0 }, pinch = null;
+  const at = (e) => { const r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
+  const paintZoom = () => {
+    const w = img.offsetWidth, h = img.offsetHeight;
+    zoom.x = Math.min(0, Math.max(w - w * zoom.k, zoom.x)); zoom.y = Math.min(0, Math.max(h - h * zoom.k, zoom.y));
+    img.style.transform = zoom.k > 1.02 ? `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.k})` : "";
+  };
+  const two = () => { const [a, b] = [...fingers.values()], r = $("shot").getBoundingClientRect(); return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }; };
+  img.addEventListener("dragstart", (e) => e.preventDefault());
+  img.addEventListener("contextmenu", (e) => e.preventDefault());
+  img.addEventListener("pointerdown", (e) => {
+    fingers.set(e.pointerId, e);
+    try { img.setPointerCapture(e.pointerId); } catch {}
+    clearTimeout(holdT);
+    if (fingers.size === 2) { if (start) send({ op: "up" }); start = null; pinch = { ...two(), z: { ...zoom } }; return; }
+    if (fingers.size > 2) return;
+    start = { cx: e.clientX, cy: e.clientY, moved: false, held: false, t: Date.now(), z: { ...zoom } };
+    send({ op: "down", ...at(e) });
+    const mine = start;
+    holdT = setTimeout(() => { if (start === mine && !mine.moved) { mine.held = true; send({ op: "hold" }); } }, 550);
+  });
+  img.addEventListener("pointermove", (e) => {
+    if (!fingers.has(e.pointerId)) return;
+    fingers.set(e.pointerId, e);
+    if (pinch && fingers.size === 2) {
+      const n = two(), k = Math.min(4, Math.max(1, pinch.z.k * n.d / pinch.d));
+      zoom = { k, x: n.x - (pinch.x - pinch.z.x) * k / pinch.z.k, y: n.y - (pinch.y - pinch.z.y) * k / pinch.z.k };
+      return paintZoom();
+    }
+    if (!start) return;
+    if (!start.moved && Math.hypot(e.clientX - start.cx, e.clientY - start.cy) < 8) return;
+    start.moved = true;
+    clearTimeout(holdT);
+    // Zoomed in, one finger moves the picture (hold first to drag something on the page).
+    if (zoom.k > 1.02 && !start.held) { start.pan = true; zoom = { k: zoom.k, x: start.z.x + e.clientX - start.cx, y: start.z.y + e.clientY - start.cy }; return paintZoom(); }
+    if (Date.now() - lastMove < 30) { start.last = at(e); return; }
+    lastMove = Date.now(); start.last = null;
+    send({ op: "move", ...at(e) });
+  });
+  const lift = (e) => {
+    fingers.delete(e.pointerId);
+    clearTimeout(holdT);
+    if (!fingers.size) pinch = null;
+    const st = start; start = null;
+    if (!st || e.type === "pointercancel") { if (st) send({ op: "up" }); return; }
+    if (st.moved || st.held) { if (st.last) send({ op: "move", ...st.last }); send({ op: "up" }); st.tapped = false; return; }
+    tapAt = { ...at(e), ms: Date.now() - st.t };
+  };
+  let tapAt = null, places = [];
+  img.addEventListener("pointerup", lift);
+  img.addEventListener("pointercancel", lift);
+  img.addEventListener("click", () => {
+    if (!tapAt) return;
+    // Phones open the keyboard only from inside the tap itself: so only when there is a field at that spot. Tapping
+    // a picture or a button must not make the keyboard jump up.
+    const { x, y } = tapAt, p = places.find(([l, t, r, b]) => x >= l - .01 && x <= r + .01 && y >= t - .01 && y <= b + .01);
+    if (p) { typer.inputMode = p[5] ? "numeric" : "text"; resetTyper(); typer.focus({ preventScroll: true }); } else typer.blur();
+    send({ op: "tap", ...tapAt });
+    tapAt = null;
+  });
+
+  // Typing on the picture. The hidden box really holds the text, so every keyboard (Korean on iPhone rewrites the last
+  // syllable as it goes, Android replaces whole words) works its own way; what changed is sent. One invisible
+  // character stays in front, so Backspace works on a box that was already filled on the site.
+  const SENT = "\u200b";
+  let was = SENT;
+  const resetTyper = () => { typer.value = was = SENT; try { typer.setSelectionRange(1, 1); } catch {} };
+  typer.addEventListener("input", () => {
+    const now = typer.value, a = [...was], b = [...now];
+    let n = 0;
+    while (n < a.length && n < b.length && a[n] === b[n]) n++;
+    if (a.length - n || b.length - n) send({ op: "edit", del: a.length - n, s: b.slice(n).join("") });
+    was = now;
+    if (!now.startsWith(SENT)) resetTyper();
+  });
+  typer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send({ op: "key", k: "Enter" }); resetTyper(); } });
+  typer.addEventListener("beforeinput", (e) => { if (e.inputType === "insertLineBreak") { e.preventDefault(); send({ op: "key", k: "Enter" }); resetTyper(); } });
+  typer.addEventListener("blur", fit);
+  typer.addEventListener("focus", fit);
+
+  // The phone's own list, calendar and file picker for the site's.
+  function pick(m) {
+    typer.blur();
+    const body = $("pick-body"), go = $("pick-go");
+    body.textContent = ""; go.hidden = true; go.disabled = false; $("pick-p").hidden = true;
+    const back = () => { show("s-screen"); fit(); };
+    $("pick-cancel").onclick = () => { if (m.t === "file") send({ op: "file", cancel: true }); back(); };
+    if (m.t === "file") {
+      $("pick-h").textContent = m.multiple ? T("올릴 파일을 골라 주세요") : T("올릴 사진이나 파일을 골라 주세요");
+      const l = document.createElement("label"), i = document.createElement("input");
+      l.className = "cta pickfile"; l.append(T("사진·파일 고르기"), i);
+      i.type = "file"; i.multiple = !!m.multiple;
+      i.onchange = () => { if (i.files.length) sendFiles([...i.files], back); };
+      body.append(l);
+    } else if (m.kind === "select") {
+      $("pick-h").textContent = m.label || T("하나를 골라 주세요");
+      const on = new Set(m.options.filter((o) => o.on).map((o) => o.i));
+      for (const o of m.options) {
+        const b = document.createElement("button");
+        b.type = "button"; b.textContent = o.text || T("(빈 칸)"); b.disabled = o.off; b.classList.toggle("on", o.on);
+        b.onclick = () => { if (!m.multiple) { send({ op: "pick", value: [o.i] }); return back(); } on.has(o.i) ? on.delete(o.i) : on.add(o.i); b.classList.toggle("on", on.has(o.i)); };
+        body.append(b);
+      }
+      if (m.multiple) { go.hidden = false; go.onclick = () => { send({ op: "pick", value: [...on] }); back(); }; }
+    } else {
+      $("pick-h").textContent = m.label || (m.type === "time" ? T("시간을 골라 주세요") : T("날짜를 골라 주세요"));
+      const b = document.createElement("div"), i = document.createElement("input");
+      b.className = "box"; i.type = m.type; i.value = m.value || ""; if (m.min) i.min = m.min; if (m.max) i.max = m.max;
+      i.setAttribute("aria-label", $("pick-h").textContent);
+      b.append(i); body.append(b);
+      go.hidden = false; go.onclick = () => { send({ op: "pick", value: i.value }); back(); };
+    }
+    show("s-pick");
+  }
+  async function sendFiles(files, back) {
+    const p = $("pick-p"), total = files.reduce((n, f) => n + f.size, 0);
+    p.hidden = false;
+    if (total > 50 * 1024 * 1024) { p.textContent = T("파일이 너무 커요. 50MB보다 작은 파일을 골라 주세요."); return; }
+    const STEP = 30000;
+    let done = 0;
+    for (let i = 0; i < files.length; i++) {
+      const u8 = new Uint8Array(await files[i].arrayBuffer());
+      for (let o = 0; o === 0 || o < u8.length; o += STEP) {
+        const part = u8.subarray(o, o + STEP), end = i === files.length - 1 && o + STEP >= u8.length;
+        while (ws && ws.bufferedAmount > 500000) await new Promise((r) => setTimeout(r, 50));
+        if (!send({ op: "file", i, name: files[i].name, data: btoa(bin(part)), end })) { p.textContent = T("보내는 중에 연결이 끊겼어요. 다시 골라 주세요."); return; }
+        await ws.q;
+        done += part.length;
+        p.textContent = T("보내고 있어요 {0}%", total ? Math.round(done / total * 100) : 100);
+      }
+    }
+    back();
+  }
+
+  // ---- messages -----------------------------------------------------------------------------------------------
+  function onMessage(m) {
+    if (m.t === "state") {
+      going = false; finished = false; $("card-go").disabled = false;
+      if (m.step === "screen") return screenFor(m);
+      live = false;
+      return cardFor(m);
+    }
+    if (m.t === "places") { places = m.list; return; }
+    if (m.t === "got") return got();
+    if (m.t === "redo") { going = false; $("card-go").disabled = false; return; }
+    if (m.t === "pong") return;
+    if (m.t === "final") { stop = true; $("done-undo").hidden = true; return; }
+    if (m.t === "pick" || m.t === "file") return pick(m);
+    if (m.t === "sent") return;
+    if (m.t === "focus") { if (!live) return; if (!m.field) typer.blur(); else if (document.activeElement !== typer) $("hint-text").textContent = T("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
+    if (m.t === "busy") { if (live && m.text) { $("screen-alert").textContent = T(m.text); $("screen-alert").hidden = false; } return; }
+    if (m.t === "ask") {
+      setTimeout(() => { const a = m.prompt ? prompt(m.text, m.value) : confirm(m.text); send({ op: "dialog", ok: m.prompt ? a !== null : a, text: m.prompt ? a : undefined }); }, 50);
+      return;
+    }
+    if (m.t === "notice") { const a = live ? $("screen-alert") : $("card-alert"); a.textContent = T(m.text); a.hidden = false; return; }
+    if (m.t === "end") return m.why === "other-phone" ? end("이미 다른 곳에서 쓰고 있는 링크예요", "처음 연 앱이나 휴대폰에서 이어서 해 주세요.") : end("이 링크는 끝났어요", NEW);
+    if (m.t === "done") { finished = true; live = false; $("done-undo").hidden = false; typer.blur(); $("s-done").querySelector(".lead").innerHTML = ["Claude가 이어서 할게요.", "이 창은 닫아도 돼요.", m.kept && "다음부터 이 사이트는 자동으로 로그인해요."].filter(Boolean).map((x) => T(x)).join("<br>"); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", current?.host || m.host || "", new Date().toLocaleTimeString(KO ? "ko-KR" : [], { hour: "numeric", minute: "2-digit" })); return show("s-done"); }
+    if (m.t === "error") {
+      going = false; $("card-go").disabled = false;
+      if (m.code === "tab-gone") return end("그 페이지가 닫혔어요", "Claude에게 새 링크를 달라고 하세요.");
+      const msg = m.code === "slow" ? T("컴퓨터가 늦게 답해요. 잠시 뒤 다시 눌러 주세요.") : T("잘 안 됐어요. 한 번 더 눌러 주세요.");
+      const a = live ? $("screen-alert") : $("card-alert");
+      a.textContent = msg; a.hidden = false;
+      if (!live && current) $("card-go").textContent = current.step === "otp" ? T("확인") : current.step === "login" ? T("로그인") : only(current) ? T("다음") : T("보내기");
+    }
+  }
+
+  $("card-go").onclick = go;
+  $("card-screen").onclick = () => send({ op: "screen" });
+  $("screen-done").onclick = () => send({ op: "done" });
+  $("screen-cant").onclick = () => send({ op: "cant" });
+  $("done-undo").onclick = () => send({ op: "reopen" });
+  $("lost-retry").onclick = () => { retry = 0; const old = ws; ws = null; try { old.close(); } catch {} connect(); };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (!demo) probe(); } else if (start) { clearTimeout(holdT); send({ op: "up" }); start = null; fingers.clear(); } });
+  if (!demo) connect();
+})();
+</script>
+</body></html>

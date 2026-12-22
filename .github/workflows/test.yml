@@ -1,0 +1,99 @@
+name: test
+on:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: JSON list of runners
+        default: '["ubuntu-latest","windows-latest","macos-latest"]'
+      tunnel:
+        description: also open real Cloudflare tunnels (two per system; keep rare)
+        type: boolean
+        default: false
+      only:
+        description: run just this command instead (for looking into one failure)
+        default: ""
+permissions: { contents: read }
+jobs:
+  one:
+    if: inputs.only != ''
+    strategy: { fail-fast: false, matrix: { os: "${{ fromJSON(inputs.os) }}" } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --prefix test
+      - run: eval "$ONLY"
+        env: { ONLY: "${{ inputs.only }}" }
+  test:
+    if: inputs.only == ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.os) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --prefix test
+      - run: node --test test/*.test.mjs
+      - name: fetch nod's browser once
+        run: |
+          mkdir -p "$RUNNER_TEMP/nb"
+          node --input-type=module -e 'import { fetchBrowser } from "./src/fetchbrowser.mjs"; console.log("NOD_CFT=" + await fetchBrowser(process.argv[1]))' "$RUNNER_TEMP/nb" >> "$GITHUB_ENV"
+      - name: whole flow
+        run: node test/e2e.mjs
+      - name: money, passwords, false done
+        if: always()
+        run: node test/trust.mjs
+      - name: saved logins
+        if: always()
+        run: node test/saved.mjs
+      - name: sites and attacks
+        if: always()
+        run: node test/pages.mjs
+      - name: every kind of step
+        if: always()
+        run: node test/coverage.mjs && node test/alert.mjs && node test/language.mjs
+      - name: failures seen in real use
+        if: always()
+        run: node test/reliability.mjs
+      - name: install, restart, update, uninstall
+        if: always()
+        run: node test/install.mjs
+      - name: only Edge
+        if: always() && runner.os == 'Windows'
+        run: NOD_BROWSER="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" node test/e2e.mjs
+      - name: no browser on the computer
+        if: always()
+        run: node test/firststart.mjs && for i in 1 2 3; do E2E_NO_SYSTEM_BROWSER=1 node test/e2e.mjs || exit 1; done
+      - name: no Node on the computer (macOS, Linux)
+        if: always() && runner.os != 'Windows'
+        run: |
+          export NOD_NO_TUNNEL=1 NOD_DIR=$HOME/.nod-x NOD_HEADLESS=1 NOD_NO_SANDBOX=1
+          env -i HOME=$HOME NOD_DIR=$NOD_DIR NOD_HEADLESS=1 NOD_NO_SANDBOX=1 NOD_NO_TUNNEL=1 PATH=/usr/sbin:/bin:/sbin:$(mkdir -p /tmp/b; for c in curl awk grep tar mktemp cut sha256sum shasum uname mkdir rm dirname gzip ps env systemctl launchctl pkill perl; do p=$(command -v $c) && ln -sf $p /tmp/b/$c; done; echo /tmp/b) sh ./install.sh
+          test -x $NOD_DIR/node/bin/node
+          $NOD_DIR/bin/nod status
+          $NOD_DIR/bin/nod uninstall --purge
+          test ! -e $NOD_DIR
+      - name: no Node on the computer (Windows)
+        if: always() && runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $env:NOD_DIR = "$env:USERPROFILE\.nod-x"; $env:NOD_HEADLESS = "1"; $env:NOD_NO_TUNNEL = "1"
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          powershell -ExecutionPolicy Bypass -File install.ps1
+          if (-not (Test-Path "$env:NOD_DIR\node\node.exe")) { exit 1 }
+          & "$env:NOD_DIR\bin\nod.cmd" status; if ($LASTEXITCODE) { exit 1 }
+          & "$env:NOD_DIR\bin\nod.cmd" uninstall; if ($LASTEXITCODE) { exit 1 }
+      - name: through a real tunnel
+        if: always() && inputs.tunnel
+        run: E2E_TUNNEL=1 node test/e2e.mjs
+      - name: nothing asks for a click at the computer
+        if: always() && inputs.tunnel
+        run: node test/quiet.mjs

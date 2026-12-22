@@ -1,0 +1,343 @@
+// The browser the user takes over: a dedicated profile of Chrome, Edge or Chromium driven over the DevTools
+// protocol (CDP). The agent uses the same browser (`nod browser` prints its address), so a login done on the
+// phone is the agent's login too. Works the same on macOS, Windows and Linux.
+import { spawn, execFileSync } from "node:child_process";
+import { existsSync, readFileSync, mkdirSync, unlinkSync, chmodSync, writeFileSync, renameSync, readdirSync, copyFileSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { EventEmitter } from "node:events";
+import { cftExe, fetchBrowser } from "./fetchbrowser.mjs";
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The browser to use: NOD_BROWSER, else an installed Chrome / Edge / Chromium / Brave, else the Chrome for
+// Testing that nod fetched into <dir>/browser. NOD_IGNORE_SYSTEM_BROWSER=1 skips installed ones (tests).
+export async function browserExe(dir, log) {
+  const found = findBrowser();
+  if (found) return found;
+  const own = cftExe(dir);
+  if (own && existsSync(own)) return own;
+  return fetchBrowser(dir, log);
+}
+
+export function findBrowser(env = process.env, platform = process.platform, exists = existsSync) {
+  if (env.NOD_BROWSER && exists(env.NOD_BROWSER)) return env.NOD_BROWSER;
+  if (env.NOD_IGNORE_SYSTEM_BROWSER) return null;
+  const c = [];
+  if (platform === "darwin") {
+    for (const app of ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser"])
+      c.push(`/Applications/${app}.app/Contents/MacOS/${app}`, join(env.HOME || "", `Applications/${app}.app/Contents/MacOS/${app}`));
+  } else if (platform === "win32") {
+    const roots = [env.PROGRAMFILES, env["PROGRAMFILES(X86)"], env.LOCALAPPDATA].filter(Boolean);
+    for (const r of roots)
+      c.push(join(r, "Google/Chrome/Application/chrome.exe"), join(r, "Microsoft/Edge/Application/msedge.exe"), join(r, "Chromium/Application/chrome.exe"));
+  } else {
+    for (const dir of (env.PATH || "").split(":"))
+      for (const n of ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge", "microsoft-edge-stable"])
+        c.push(join(dir, n));
+  }
+  return c.find((p) => p && exists(p)) || null;
+}
+
+async function answers(port) {
+  try { return (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1500) })).ok; } catch { return false; }
+}
+
+export function plainStore(exe, platform = process.platform, env = process.env) {
+  if (env.NOD_PLAIN_STORE) return true;
+  if (platform === "linux") return true; // a locked keyring asks for its password in a window, and pages wait for it
+  return platform === "darwin" && /\/(Chromium|Google Chrome for Testing)$/.test(exe);
+}
+
+// Looking for TVs to cast to opens a port to the local network: a firewall window (Windows) or a "find devices on your
+// local network" window (macOS) would wait for a click from someone who is not at the computer.
+const QUIET = ["--disable-features=MediaRouter,DialMediaRouteProvider", "--media-router=0"];
+
+export class Browser extends EventEmitter {
+  constructor(dir, { headless = false, bridge = null } = {}) {
+    super();
+    this.dir = dir;
+    this.profile = join(dir, "browser-profile");
+    this.headless = headless;
+    this.bridge = bridge; // to the extension in nod's browser; null: an installed browser with a debugging port
+    this.port = 0;
+  }
+
+  async portFromFile(tries) {
+    const f = join(this.profile, "DevToolsActivePort");
+    for (let i = 0; i < tries; i++) {
+      if (existsSync(f)) {
+        const p = parseInt(readFileSync(f, "utf8").split("\n")[0], 10);
+        if (p && (await answers(p))) return p;
+      }
+      await sleep(100);
+    }
+    return 0;
+  }
+
+  // Start the browser, or reuse the one already running on this profile. A port file left by a browser that has
+  // exited is ignored (seen in v1), and a browser that holds the profile without a port is closed first.
+  async start() {
+    if (this.bridge && (await this.withExtension())) return this.port;
+    if (this.port && (await answers(this.port))) return this.port;
+    if (this.starting) return this.starting;
+    this.starting = (async () => {
+      mkdirSync(this.profile, { recursive: true, mode: 0o700 });
+      try { chmodSync(this.profile, 0o700); chmodSync(dirname(this.profile), 0o700); } catch {}
+      this.port = await this.portFromFile(5);
+      if (this.port) return this.port;
+      try { unlinkSync(join(this.profile, "DevToolsActivePort")); } catch {}
+      await stopProfile(this.profile);
+      let exe;
+      try { exe = await browserExe(this.dir); } catch (e) { throw new Error("NO_BROWSER"); }
+      const args = [
+        `--user-data-dir=${this.profile}`, "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
+        "--no-first-run", "--no-default-browser-check", "--disable-backgrounding-occluded-windows",
+        "--disable-renderer-backgrounding", ...QUIET, "--disable-background-timer-throttling",
+      ];
+      // Installed Chrome, Edge and Brave encrypt cookies with the OS store (macOS Keychain, Windows DPAPI, Linux
+      // keyring). On macOS, Chromium and Chrome for Testing share one Keychain item that another program may own;
+      // macOS then asks for permission in a dialog and every page load hangs until someone answers it (2026-12-22).
+      // Those two run without the Keychain: their logins are protected only by the owner-only profile folder.
+      // NOD_PLAIN_STORE=1 does the same for any browser.
+      if (plainStore(exe)) args.push(process.platform === "darwin" ? "--use-mock-keychain" : "--password-store=basic");
+      if (this.headless) args.push("--headless=new", "--window-size=1280,900");
+      if (process.env.NOD_NO_SANDBOX) args.push("--no-sandbox");
+      args.push("about:blank");
+      const child = spawn(exe, args, { stdio: "ignore", detached: true });
+      child.on("error", () => {}); // no port will come: reported below
+      child.unref();
+      this.port = await this.portFromFile(150);
+      if (!this.port) throw new Error("BROWSER_NO_PORT");
+      this.startedAt = Date.now();
+      return this.port;
+    })().finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  // nod's browser: Google's Chrome for Testing, started as an ordinary browser (no debugging port), with the nod
+  // extension in it. Sites that turn away a browser started for debugging let this one in (Google's
+  // sign-in, for one). False: it cannot be had here, use an installed browser the older way.
+  async withExtension() {
+    if (await this.bridge.answers()) { this.port = this.bridge.address; return true; }
+    if (this.older) return false;
+    await (this.launching ||= this.launch().finally(() => { this.launching = null; }));
+    if (this.bridge.ext) this.port = this.bridge.address;
+    return !!this.bridge.ext;
+  }
+  async launch() {
+    // Still running from before nod was restarted: its extension comes back by itself.
+    if (!this.launched && profileRuns(this.profile) && (await this.bridge.ready(8000))) return;
+    this.launched = true;
+    let exe = process.env.NOD_CFT;
+    try { exe ||= await fetchBrowser(this.dir); } catch { this.older = true; return; } // no build, or no way to get it
+    const ext = join(this.dir, "extension");
+    writeExtension(ext, this.bridge);
+    await stopProfile(this.profile);
+    this.bridge.drop();
+    // A profile made by another browser: its logins cannot be read here, and it stays whole for that browser.
+    const mark = join(this.profile, "nod-chrome-for-testing");
+    if (existsSync(this.profile) && !existsSync(mark)) renameSync(this.profile, `${this.profile}-before-${Date.now()}`);
+    mkdirSync(this.profile, { recursive: true, mode: 0o700 });
+    writeFileSync(mark, "");
+    const args = [`--user-data-dir=${this.profile}`, "--no-first-run", "--no-default-browser-check", "--disable-backgrounding-occluded-windows",
+      "--disable-renderer-backgrounding", "--disable-background-timer-throttling", ...QUIET, `--load-extension=${ext}`];
+    if (plainStore(exe)) args.push(process.platform === "darwin" ? "--use-mock-keychain" : "--password-store=basic");
+    if (this.headless) args.push("--headless=new", "--window-size=1280,900");
+    if (process.env.NOD_NO_SANDBOX) args.push("--no-sandbox");
+    const child = spawn(exe, [...args, "about:blank"], { stdio: "ignore", detached: true });
+    child.on("error", () => {});
+    child.unref();
+    if (!(await this.bridge.ready(20000))) { await stopProfile(this.profile); this.older = true; return; }
+    if (process.env.NOD_DEBUG || process.env.NOD_HEADLESS) writeFileSync(join(this.profile, "DevToolsActivePort"), this.bridge.address + "\n"); // tests look inside
+  }
+  // This browser does not update itself. Only called when nobody is using it.
+  async update(log) {
+    if (this.older || !this.bridge || process.env.NOD_CFT || !existsSync(cftExe(this.dir) || "")) return;
+    const got = await fetchBrowser(this.dir, log, { newer: true, swap: async () => { this.port = 0; this.root?.close(); this.root = null; await stopProfile(this.profile); this.bridge.drop(); } });
+    if (got) log("browser updated");
+  }
+
+  // The same profile in an ordinary window, without the debugging port: for the steps only a person at the computer
+  // can do (a passkey, a certificate program, a site that refuses driven browsers). Resolves when it is closed.
+  async byHand(url) {
+    if (this.bridge && (await this.withExtension())) { // already an ordinary browser: open the page, wait until it is closed
+      const { id } = await this.bridge.ask("open", { url, focused: true });
+      return (this.starting = (async () => { while ((await this.bridge.ask("list").catch(() => [])).some((t) => t.id === id)) await sleep(1000); })().finally(() => { this.starting = null; }));
+    }
+    const exe = await browserExe(this.dir);
+    this.port = 0;
+    this.root = null;
+    await stopProfile(this.profile);
+    const args = [`--user-data-dir=${this.profile}`, "--no-first-run", "--no-default-browser-check", ...QUIET];
+    if (plainStore(exe)) args.push(process.platform === "darwin" ? "--use-mock-keychain" : "--password-store=basic");
+    if (process.env.NOD_NO_SANDBOX) args.push("--no-sandbox");
+    if (this.headless) args.push("--headless=new");
+    const child = spawn(exe, [...args, "--new-window", url], { stdio: "ignore" });
+    this.starting = new Promise((res) => { child.on("exit", res); child.on("error", res); }).finally(() => { this.starting = null; });
+    return this.starting;
+  }
+
+  async version() {
+    await this.start();
+    return (await fetch(`http://127.0.0.1:${this.port}/json/version`)).json();
+  }
+
+  async tabs() {
+    await this.start();
+    const list = await (await fetch(`http://127.0.0.1:${this.port}/json/list`)).json();
+    return list.filter((t) => t.type === "page" && !t.url.startsWith("devtools://")).map((t) => ({ id: t.id, title: t.title, url: t.url }));
+  }
+
+  // Right after its start a browser can lose the first page for good (seen on Windows: the site is never even asked;
+  // the next tab works). So in the first minute each opened page is checked, and opened again when nothing came.
+  // "sure": after a stuck tab, whose process can take a moment to go and would take the new tab with it.
+  async newTab(url) {
+    const r = await fetch(`http://127.0.0.1:${this.port}/json/new?${encodeURIComponent(url)}`, { method: "PUT", signal: AbortSignal.timeout(20000) });
+    if (!r.ok) throw new Error("NO_NEW_TAB");
+    return r.json();
+  }
+  async open(url, sure = false) {
+    if (this.bridge) await this.bridge.answers(true); // it may have been closed a moment ago
+    await this.start();
+    for (let n = 0; ; n++) {
+      const t = await this.newTab(url).catch(async (e) => { // closed just now: start it again, once
+        if (!this.bridge || (await this.bridge.answers(true))) throw e;
+        await this.start();
+        return this.newTab(url);
+      });
+      const tab = { id: t.id, title: t.title, url: t.url };
+      if (n >= 3 || (!sure && Date.now() - (this.startedAt || 0) > 60000) || (await this.arrived(t.id, 3000 + n * 3000))) return tab;
+      this.emit("reopened"); if (process.env.NOD_DEBUG) console.error("the page did not start loading; opening it again");
+      await fetch(`http://127.0.0.1:${this.port}/json/close/${t.id}`).catch(() => {});
+    }
+  }
+  async arrived(id, ms) {
+    const end = Date.now() + ms;
+    let t = null;
+    try {
+      while (Date.now() < end) {
+        t ||= await this.attach(id).catch(() => null);
+        // Only looks, sets nothing up in the page: an agent may be attaching to the same tab right now.
+        const at = (await t?.send("Runtime.evaluate", { expression: "location.href", returnByValue: true }, 1000).catch(() => null))?.result?.value;
+        if (at && at !== "about:blank") return true;
+        await sleep(100);
+      }
+      return false;
+    } finally { t?.close(); }
+  }
+
+  // Every page with the tab that opened it (login pop-ups name their opener here; /json/list does not).
+  async targets() {
+    await this.start();
+    if (!this.root || this.root.closed) {
+      const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${this.port}/json/version`)).json();
+      const ws = new WebSocket(webSocketDebuggerUrl);
+      await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("ATTACH_FAILED")); });
+      this.root = new Tab(ws, null);
+    }
+    return (await this.root.send("Target.getTargets", {}, 3000)).targetInfos.filter((t) => t.type === "page");
+  }
+
+  async attach(targetId) {
+    await this.start();
+    const ws = new WebSocket(`ws://127.0.0.1:${this.port}/devtools/page/${targetId}`);
+    await new Promise((res, rej) => { ws.onopen = res; ws.onerror = () => rej(new Error("ATTACH_FAILED")); });
+    return new Tab(ws, targetId);
+  }
+}
+
+// Ends the browser on this profile and waits until it is really gone: a new one started before that would hand its
+// page to the dying one and exit.
+async function stopProfile(profile) {
+  if (process.platform === "win32") { killProfile(profile); return sleep(1500); }
+  const pids = () => { try { return execFileSync("pgrep", ["-f", `user-data-dir=${profile}`], { encoding: "utf8" }).split("\n").filter(Boolean).map(Number); } catch { return []; } };
+  if (!pids().length) return;
+  killProfile(profile);
+  for (let i = 0; i < 50 && pids().length; i++) await sleep(200);
+  for (const p of pids()) try { process.kill(p, "SIGKILL"); } catch {}
+  await sleep(300);
+}
+
+function profileRuns(profile) {
+  if (process.platform === "win32") return existsSync(join(profile, "lockfile"));
+  try { return !!execFileSync("pgrep", ["-f", `user-data-dir=${profile}`], { encoding: "utf8" }).trim(); } catch { return false; }
+}
+
+// The extension with the way to this nod written into it: no other program can pose as nod to it, or as it to nod.
+export function writeExtension(to, bridge) {
+  const from = join(dirname(fileURLToPath(import.meta.url)), "../extension");
+  mkdirSync(to, { recursive: true, mode: 0o700 });
+  for (const f of readdirSync(from)) copyFileSync(join(from, f), join(to, f));
+  const js = join(to, "background.js");
+  writeFileSync(js, readFileSync(js, "utf8").replace(/const NOD = .*/, () => `const NOD = "ws://127.0.0.1:${bridge.port}/extension/${bridge.secret}";`), { mode: 0o600 });
+}
+
+export function killProfile(profile) {
+  try {
+    if (process.platform === "win32") {
+      const ps = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${profile.replace(/'/g, "''")}*' -and $_.Name -match 'chrome|msedge' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
+      execFileSync("powershell", ["-NoProfile", "-Command", ps], { stdio: "ignore" });
+    } else {
+      execFileSync("pkill", ["-f", `user-data-dir=${profile}`], { stdio: "ignore" });
+    }
+  } catch {}
+}
+
+export class Tab extends EventEmitter {
+  constructor(ws, id) {
+    super();
+    this.ws = ws;
+    this.id = id;
+    this.seq = 0;
+    this.pending = new Map();
+    ws.onmessage = (m) => {
+      const d = JSON.parse(m.data);
+      if (d.id && this.pending.has(d.id)) {
+        const p = this.pending.get(d.id);
+        this.pending.delete(d.id);
+        clearTimeout(p.t);
+        d.error ? p.rej(new Error(d.error.message)) : p.res(d.result);
+      } else if (d.method) {
+        if (d.method.startsWith("Network.")) this.net(d.method.slice(8), d.params);
+        this.emit(d.method, d.params);
+      }
+    };
+    ws.onclose = () => { this.closed = true; this.emit("closed"); for (const p of this.pending.values()) p.rej(new Error("TAB_CLOSED")); };
+  }
+  // Requests under way that can still change what the page shows.
+  net(what, p) {
+    this.under ||= new Map();
+    if (what === "requestWillBeSent" && /^(Document|XHR|Fetch|Script)$/.test(p.type || "")) this.under.set(p.requestId, Date.now());
+    else if (what === "loadingFinished" || what === "loadingFailed") { if (!this.under.delete(p.requestId)) return; } else return;
+    this.netAt = Date.now();
+  }
+  quiet(ms) {
+    const now = Date.now();
+    return now - (this.netAt || 0) > ms && ![...(this.under || new Map()).values()].some((t) => now - t < 15000);
+  }
+  send(method, params = {}, timeout = 15000) {
+    if (this.closed) return Promise.reject(new Error("TAB_CLOSED"));
+    return new Promise((res, rej) => {
+      const id = ++this.seq;
+      const t = setTimeout(() => { this.pending.delete(id); rej(new Error("TIMEOUT " + method)); }, timeout);
+      this.pending.set(id, { res, rej, t });
+      this.ws.send(JSON.stringify({ id, method, params }));
+    });
+  }
+  // Runs in an isolated world: it sees the page's elements, but the page's own scripts can neither see nor replace
+  // what is kept there (the list of fields a password is typed into). A page target's id is its main frame's id.
+  async eval(expression, timeout, frameId = this.id) {
+    const { executionContextId } = await this.send("Page.createIsolatedWorld", { frameId, worldName: "nod" }, timeout);
+    const r = await this.send("Runtime.evaluate", { expression, contextId: executionContextId, returnByValue: true, awaitPromise: true }, timeout);
+    if (r.exceptionDetails) throw new Error("EVAL " + (r.exceptionDetails.exception?.description || r.exceptionDetails.text));
+    return r.result.value;
+  }
+  // The frame id behind the iframe element HIT_JS kept.
+  async frameOf(frameId = this.id) {
+    const { executionContextId } = await this.send("Page.createIsolatedWorld", { frameId, worldName: "nod" });
+    const { result } = await this.send("Runtime.evaluate", { expression: "window.__pick", contextId: executionContextId });
+    return (await this.send("DOM.describeNode", { objectId: result.objectId })).node.frameId;
+  }
+  close() { try { this.ws.close(); } catch {} }
+}

@@ -1,0 +1,22 @@
+// How long the first page takes in a browser that was just downloaded (on Windows it can get lost: see open() in browser.mjs).
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createServer } from "node:http";
+import { Browser } from "../src/browser.mjs";
+process.env.NOD_IGNORE_SYSTEM_BROWSER = "1";
+process.env.NOD_HEADLESS = "1";
+if (process.platform === "linux") process.env.NOD_NO_SANDBOX = "1";
+let hits = [];
+const t0 = Date.now(), at = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";
+const site = createServer((q, r) => { hits.push(q.url + "@" + at()); r.setHeader("content-type", "text/html"); r.end("<input>"); });
+await new Promise((r) => site.listen(0, "127.0.0.1", r));
+const b = new Browser(mkdtempSync(join(tmpdir(), "nod-first-")), { headless: true });
+await b.start(); console.log(at(), "started");
+let again = 0;
+b.on("reopened", () => again++);
+await b.open(`http://127.0.0.1:${site.address().port}/first`);
+const ok = hits.length > 0;
+console.log(`${ok ? "PASS" : "FAIL"} the first page of a new browser arrives · ${at()}, opened again ${again} time(s)`);
+await fetch(`http://127.0.0.1:${b.port}/json/version`).then((r) => r.json()).then(({ webSocketDebuggerUrl: u }) => new Promise((r) => { const w = new WebSocket(u); w.onopen = () => { w.send('{"id":1,"method":"Browser.close"}'); setTimeout(r, 800); }; w.onerror = r; }));
+process.exit(ok ? 0 : 1);

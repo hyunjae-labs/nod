@@ -1,0 +1,9 @@
+{
+  "name": "nod-tests",
+  "private": true,
+  "type": "module",
+  "description": "Only for the tests; nod itself needs no packages",
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

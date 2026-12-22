@@ -1,0 +1,21 @@
+{
+  "name": "nod",
+  "version": "2.4.0",
+  "description": "Claude gets stuck. You give the nod. A link on your phone for the one step only you can do (login, one-time code, CAPTCHA, payment window); then Claude carries on in the same page. macOS, Windows, Linux; no account.",
+  "author": {
+    "name": "hyunjae-labs",
+    "url": "https://github.com/hyunjae-labs"
+  },
+  "homepage": "https://github.com/hyunjae-labs/nod",
+  "repository": "https://github.com/hyunjae-labs/nod",
+  "license": "MIT",
+  "keywords": [
+    "login",
+    "otp",
+    "captcha",
+    "phone",
+    "browser",
+    "remote-control"
+  ],
+  "skills": "./skills/"
+}

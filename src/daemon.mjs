@@ -1,0 +1,1066 @@
+#!/usr/bin/env node
+// nod daemon: lets the user finish a login, a code or a CAPTCHA from their phone in the browser the agent uses.
+// One process per user, started at logon (launchd / Task Scheduler / systemd --user). Two servers on 127.0.0.1: the
+// phone's (the only one the tunnel reaches) and the agent's /api on its own port, with the token in control.json.
+import { createServer } from "node:http";
+import { readFileSync, writeFileSync, appendFileSync, mkdirSync, renameSync, chmodSync, statSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
+import { acceptUpgrade } from "./ws.mjs";
+import { K, newKey } from "./keys.mjs";
+import { Browser, writeExtension } from "./browser.mjs";
+import { Bridge } from "./bridge.mjs";
+import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
+import { Vault, siteOf } from "./vault.mjs";
+import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
+
+export const VERSION = "2.4.0";
+const HERE = dirname(fileURLToPath(import.meta.url));
+const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
+// Settings given at install (NOD_* names), the same way on every system.
+try { for (const [k, v] of Object.entries(JSON.parse(readFileSync(join(DIR, "config.json"), "utf8")))) process.env[k] ??= v; } catch {}
+const OPEN_WINDOW = +process.env.NOD_OPEN_WINDOW_MS || 60 * 60000; // a link must be opened within this: people often see the message late
+const STALE = +process.env.NOD_STALE_MS || 10 * 60000; // a page that waited longer than this is loaded again when the link is first opened
+const IDLE = 30 * 60000; // an opened session ends after this long without the phone
+const MAX_LIFE = 60 * 60000; // and after this long in any case
+const UNDO = 6000; // "not finished after all" works this long; the agent is told only afterwards
+const DIALOG = +process.env.NOD_DIALOG_MS || 3 * 60000; // a site's question nobody answers is answered "cancel"
+const VIEW = { width: 390, height: 640 }; // the phone sends its own size when it joins
+const MAX_UPLOAD = 50 * 1024 * 1024;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+process.umask(0o077); // everything written here is for this user only
+mkdirSync(DIR, { recursive: true });
+const LOG = join(DIR, "daemon.log");
+for (const f of [DIR, LOG]) try { chmodSync(f, f === DIR ? 0o700 : 0o600); } catch {}
+try { if (statSync(LOG).size > 2e6) renameSync(LOG, LOG + ".1"); } catch {}
+function log(msg) {
+  const line = `${new Date().toISOString()} ${msg}\n`;
+  try { writeFileSync(LOG, line, { flag: "a" }); } catch {}
+  if (process.env.NOD_LOG_STDOUT) process.stdout.write(line);
+}
+
+// ---- control token and sessions on disk ------------------------------------------------------------------------
+function writePrivate(path, text) {
+  writeFileSync(path + ".tmp", text, { mode: 0o600 });
+  renameSync(path + ".tmp", path);
+}
+const SESSIONS_FILE = join(DIR, "sessions.json");
+const sessions = new Map(); // id -> session
+function saveSessions() {
+  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }) => ({ key, id, tab, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }));
+  writePrivate(SESSIONS_FILE, JSON.stringify(out));
+}
+async function loadSessions() {
+  try {
+    for (const s of JSON.parse(readFileSync(SESSIONS_FILE, "utf8"))) {
+      const one = { ...s, k: await K.derive(s.key), done: false, waiters: [] };
+      if (alive(one)) sessions.set(s.id, one);
+    }
+  } catch {}
+}
+
+// Chosen by hand (NOD_BROWSER), an installed browser is driven the older way, through a debugging port.
+const kept = (() => { try { return JSON.parse(readFileSync(join(DIR, "extension.json"), "utf8")); } catch { return {}; } })();
+const bridge = process.env.NOD_BROWSER ? null : new Bridge({
+  version: (() => { try { return JSON.parse(readFileSync(join(HERE, "../extension/manifest.json"), "utf8")).version; } catch { return null; } })(),
+  ports: kept.port ? [kept.port, 0] : [0], secret: kept.secret, // the same after a restart: the running browser finds nod again
+});
+if (bridge) bridge.renew = () => writeExtension(join(DIR, "extension"), bridge);
+const browser = new Browser(DIR, {
+  bridge,
+  // A Linux computer without a screen (a server) can only run it without a window.
+  headless: !!process.env.NOD_HEADLESS || (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
+});
+const vault = new Vault(DIR);
+let tunnel = null;
+const control = { token: randomBytes(24).toString("base64url"), port: 0, pid: process.pid, version: VERSION };
+
+// ---- choosing the tab ------------------------------------------------------------------------------------------
+const isWeb = (u) => { try { return /^https?:$/.test(new URL(u).protocol); } catch { return false; } };
+// For the log: a full address can carry a login token.
+const origin = (u) => { try { return new URL(u).origin; } catch { return "?"; } };
+
+// Only web pages can be handed to a phone: never file://, chrome:// (settings, saved passwords) or the like.
+async function pickTab({ tab, match, open }) {
+  if (open) { if (!isWeb(open)) throw new Error("BAD_URL"); return browser.open(open); }
+  const tabs = (await browser.tabs()).filter((t) => isWeb(t.url));
+  if (tab) return tabs.find((t) => t.id === tab) || null;
+  if (match) {
+    const m = String(match).toLowerCase();
+    return tabs.find((t) => (t.url + " " + t.title).toLowerCase().includes(m)) || null;
+  }
+  if (tabs.length > 1) throw Object.assign(new Error("WHICH_TAB"), { tabs });
+  return tabs[0] || null;
+}
+
+// ---- a session: one link, one phone, one tab (and the login windows that tab opens) ----------------------------
+// Every link has its own address (the id is not secret): with one address for all, a phone that still shows the last,
+// finished link would stay on that page instead of loading the new one.
+const linkOf = (s) => `${s.base}/${s.id}#k=${s.key}`;
+
+function alive(s) {
+  if (s.done || s.gone) return false;
+  if (!s.opened) return Date.now() - s.created < OPEN_WINDOW;
+  return Date.now() - s.last < IDLE && Date.now() - s.opened < MAX_LIFE;
+}
+
+// done: the user finished. cancelled: the user said they cannot, or the agent took the link back. expired: nobody came
+// or came back. failed: the step was not possible (s.reason says why).
+function finish(s, status, reason = "") {
+  if (s.gone || s.done) return;
+  s.done = status;
+  s.reason = reason;
+  s.doneAt = Date.now();
+  s.acted = false;
+  clearInterval(s.watch);
+  if (s.dialog) answer(s, false);
+  if (status === "done") { s.release = setTimeout(() => release(s), UNDO); return; }
+  push(s, { t: "end" }).catch(() => {});
+  release(s);
+}
+
+// The tab goes back to the agent: first the phone loses it and secrets left in boxes are emptied, then wait returns.
+async function release(s) {
+  if (s.released) return;
+  s.released = true;
+  clearTimeout(s.release);
+  await push(s, { t: "final" }).catch(() => {});
+  s.phone?.close(4000);
+  // Kept only now: the login went through and the user did not take "done" back.
+  if (s.keep?.drop && s.done === "done" && vault.any) await vault.forget(s.keep.site, true).catch(() => {});
+  else if (s.keep?.item && s.done === "done") await vault.save(s.keep.site, s.keep.item).then(() => log(`login kept for ${s.keep.site}`), (e) => log("login not kept: " + e.message));
+  s.keep = s.who = null;
+  try {
+    if (s.finger?.pressed) await press(await tabOf(s), "mouseReleased", s.finger.x, s.finger.y, 0);
+    s.finger = null;
+    await stopLive(s);
+    await (await tabOf(s)).eval(CLEAR_JS, 2000);
+    if (s.picked && s.picked.frameId !== s.tab) await s.picked.t.eval(CLEAR_JS, 2000, s.picked.frameId);
+  } catch {}
+  s.cdp?.close();
+  s.cdp = null;
+  for (const f of s.frames?.values() || []) f.close();
+  // The site has read an uploaded file by now, or will within a few minutes (a form sent by the agent).
+  if (s.uploads) setTimeout(() => rmSync(s.uploads, { recursive: true, force: true }), 10 * 60000).unref();
+  for (const w of s.waiters.splice(0)) w();
+  saveSessions();
+}
+
+// The site's own alert / confirm / prompt window stops the whole page until it is answered. An alert is shown on the
+// phone and closed. A question is only ever answered by the person: it waits for the phone (also across a lost
+// connection), and is cancelled when nobody answers.
+function onDialog(s, cdp, d) {
+  const text = String(d.message || "").slice(0, 300);
+  if (d.type === "alert") {
+    cdp.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
+    if (text) { s.said = text; push(s, { t: "notice", text }).catch(() => {}); }
+    return;
+  }
+  if (d.type === "beforeunload") return void cdp.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
+  s.dialog = { cdp, ask: { t: "ask", text, prompt: d.type === "prompt", value: String(d.defaultPrompt || "").slice(0, 300) }, timer: setTimeout(() => answer(s, false), DIALOG) };
+  push(s, s.dialog.ask).catch(() => {});
+}
+function answer(s, ok, text) {
+  const d = s.dialog;
+  if (!d) return;
+  s.dialog = null;
+  clearTimeout(d.timer);
+  d.cdp.send("Page.handleJavaScriptDialog", { accept: !!ok, ...(ok && d.ask.prompt ? { promptText: String(text ?? "").slice(0, 1000) } : {}) }).catch(() => {});
+  if (s.joining) { s.joining = false; if (s.phone?.open && !s.done) sendState(s).catch((e) => log("state failed: " + e.message)); }
+}
+
+async function tabOf(s) {
+  if (s.cdp && !s.cdp.closed) return s.cdp;
+  const cdp = await browser.attach(s.tab);
+  s.cdp = cdp;
+  cdp.on("Page.screencastFrame", (f) => onFrame(s, f).catch(() => {}));
+  cdp.on("Page.javascriptDialogOpening", (d) => onDialog(s, cdp, d));
+  cdp.on("Page.javascriptDialogClosed", () => { if (s.dialog?.cdp === cdp) { clearTimeout(s.dialog.timer); s.dialog = null; } });
+  // "Choose a file" on the site: the phone's own picker is used instead of a window on the computer.
+  cdp.on("Page.fileChooserOpened", (e) => {
+    s.chooser = { cdp, node: e.backendNodeId, multiple: e.mode === "selectMultiple" };
+    push(s, { t: "file", multiple: s.chooser.multiple }).catch(() => {});
+  });
+  await cdp.send("Page.enable");
+  await cdp.send("Network.enable", { maxTotalBufferSize: 0, maxResourceBufferSize: 0 }).catch(() => {});
+  await cdp.send("Page.setInterceptFileChooserDialog", { enabled: true }).catch(() => {});
+  // In a visible browser only the front tab draws; and a page that thinks it has no focus may ignore typing.
+  await cdp.send("Page.bringToFront").catch(() => {});
+  await cdp.send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  return cdp;
+}
+
+// Sealing is asynchronous: one queue per connection keeps the messages in order.
+function push(s, msg) {
+  const conn = s.phone;
+  if (!conn?.open) return Promise.resolve();
+  conn.outQ = (conn.outQ || Promise.resolve()).then(async () => {
+    conn.outSeq = (conn.outSeq || 0) + 1;
+    conn.send(await K.seal(s.k, "c", conn.nonce, conn.outSeq, msg));
+  });
+  return conn.outQ;
+}
+
+// Pictures: at most two on their way until the phone says it has shown one, and only the newest one waits. On a slow
+// line the picture gets rarer, never older.
+function pushFrame(s, jpeg) {
+  const conn = s.phone;
+  if (!conn?.open) return;
+  conn.next = jpeg;
+  pumpFrames(s, conn);
+}
+function pumpFrames(s, conn) {
+  if (!conn.next || !conn.open || (conn.under || 0) >= 2) return;
+  const jpeg = Buffer.from(conn.next, "base64");
+  conn.next = null;
+  conn.under = (conn.under || 0) + 1;
+  conn.outQ = (conn.outQ || Promise.resolve()).then(async () => {
+    conn.frameSeq = (conn.frameSeq || 0) + 1;
+    conn.sendBytes(await K.sealBytes(s.k, conn.nonce, conn.frameSeq, jpeg));
+  }).catch(() => {});
+}
+
+async function readState(s) {
+  const t = await tabOf(s);
+  const st = await t.eval(STATE_JS, 3000);
+  if (st.fields.length || (st.step === "screen" && !st.blocked)) s.had = true;
+  s.others = st.others;
+  s.blocked = st.blocked;
+  // The screen is also the way for a page with no fields we understand (a QR code, a keypad made of pictures).
+  st.empty = st.step === "none";
+  if (st.approve) s.had = s.acted = true; // the person acts in another app; what follows is watched for
+  if (!st.empty) s.unsure = false;
+  if (s.forcedScreen || (st.empty && (s.unsure || !(s.had && s.acted)))) st.step = "screen";
+  s.kinds = Object.fromEntries(st.fields.map((f) => [f.fid, f]));
+  st.sig = JSON.stringify([st.url, st.step, st.empty, st.alert, st.approve, st.blocked, st.fields.map((f) => [f.fid, f.label, f.kind]), !!s.unsure]);
+  return st;
+}
+
+async function show(s, st, extra = {}) {
+  s.site = { url: st.url, host: st.host, title: st.title };
+  s.step = st.step;
+  s.shown = st.sig;
+  const { sig, empty, ready, url, pending, proof, size: _, auto, hard, ...view } = st;
+  if (keepable(st)) view.keep = (await vault.get(siteOf(url)).then((i) => (i ? "on" : "off"), () => "")) || undefined;
+  if (!s.phone?.open) return;
+  // Another site than before (a login or payment page elsewhere): said out loud, not only in the address line.
+  const moved = s.hostShown && s.hostShown !== st.host ? st.host : "";
+  s.hostShown = st.host;
+  if (st.step === "screen") await startLive(s); else await stopLive(s);
+  await push(s, { t: "state", ...view, moved, alert: s.said || st.alert, why: s.why, ...extra });
+  s.said = "";
+  if (s.live) await places(s);
+}
+
+async function places(s) {
+  const list = await (await tabOf(s)).eval(PLACES_JS, 2000).catch(() => null);
+  const key = JSON.stringify(list);
+  if (!list || key === s.phone?.placesKey) return;
+  if (s.phone) s.phone.placesKey = key;
+  await push(s, { t: "places", list });
+}
+
+// What the phone should show for this page when it joins.
+async function sendState(s) {
+  // The link lay unopened for a while: the login page may have expired, so the address the agent gave is opened again.
+  // Never for a tab the agent handed over in the middle of something (--match, --tab), and only before anyone used it.
+  if (s.first && s.openUrl && Date.now() - s.loadedAt > STALE) {
+    log("page waited long; loading it again");
+    await (await tabOf(s)).send("Page.navigate", { url: s.openUrl }, 20000).catch(() => {});
+    s.loadedAt = Date.now();
+    s.first = false;
+    if (s.auto && (await signIn(s)) === "done") { finish(s, "done"); return push(s, { t: "done" }); }
+  }
+  s.first = false;
+  // A tab that is still loading (just opened by ask --open) reads as "nothing to fill": wait for it first.
+  for (let i = 0; i < 40; i++) {
+    const r = await (await tabOf(s)).eval(`[document.readyState, location.href]`, 2000).catch(() => null);
+    if (r && r[0] !== "loading" && r[1] !== "about:blank") break;
+    await sleep(200);
+  }
+  let st = await readState(s);
+  for (let i = 0; i < 10 && st.step === "screen" && st.auto; i++) { await sleep(300); st = await readState(s); } // a check that often passes by itself
+  if (st.step !== "none") await show(s, st); // "none": the login just ended, watch() says so
+  watch(s);
+}
+
+// ---- signing in with a login the user chose to keep --------------------------------------------------------------
+// The two boxes of a login form: exactly one password (two are a sign-up or a change of password), and the id if it is
+// clear which box that is. Otherwise null, and the person does it.
+function loginBoxes(st) {
+  const pass = st.fields.filter((f) => f.kind === "password"), ids = st.fields.filter((f) => f.kind === "username"), texts = st.fields.filter((f) => f.kind === "text" && !f.secret);
+  if (st.step !== "login" || pass.length !== 1 || ids.length > 1 || (!ids.length && texts.length > 1)) return null;
+  return { pass: pass[0], user: ids[0] || texts[0] || null };
+}
+const keepable = (st) => !!loginBoxes(st) && !!siteOf(st.url);
+const pathIn = (u) => { try { return new URL(u).pathname; } catch { return ""; } };
+
+// "done": signed in, no link needed. "rest": something only the person can do is left (a code, a CAPTCHA, an approval).
+// "wrong": the site did not take the login; it is not tried again until the user gives a new one, so an account is
+// never locked by repeated tries. "": nothing was typed. Values are never logged or returned.
+async function signIn(s) {
+  if (!vault.any) return "";
+  let sent = "", at = 0, sig = null, since = 0, before = "", from = "", site = null, userDone = false;
+  const end = Date.now() + 40000;
+  const t = await tabOf(s);
+  while (Date.now() < end) {
+    await sleep(250);
+    if (s.dialog) return sent ? "rest" : ""; // the site asks something: the person answers
+    const st = await readState(s).catch(() => null);
+    if (!st) continue;
+    if (st.sig !== sig) { sig = st.sig; since = Date.now(); continue; }
+    const still = Date.now() - since, boxes = loginBoxes(st), alert = s.said || (st.alert !== before ? st.alert : "");
+    if (!sent) {
+      if (!st.ready || still < 400) { if (Date.now() - end > -25000) return ""; continue; }
+      if (st.hard) return "";
+      const item = await vault.get(siteOf(st.url)).catch((e) => (log("saved logins not readable: " + e.message), null));
+      if (!item || item.bad || (site && site !== siteOf(st.url))) return "";
+      // An id alone is typed only on the very page where the user typed it: elsewhere it may be a newsletter box.
+      const idOnly = !userDone && st.step === "form" && st.fields.length === 1 && st.fields[0].kind === "username" && item.user && item.idPath === pathIn(st.url);
+      if (!boxes && !idOnly) { if (userDone && still < 8000) continue; return ""; }
+      site = siteOf(st.url); before = st.alert; from = st.url; s.said = "";
+      const list = idOnly ? [[st.fields[0], item.user]] : [...(boxes.user && item.user && boxes.user.value !== item.user ? [[boxes.user, item.user]] : []), [boxes.pass, item.pass]];
+      if (!(await typeIn(s, t, list, new URL(site).host))) return "";
+      acted(s);
+      if (idOnly) { userDone = true; sig = null; continue; }
+      sent = "yes"; at = Date.now(); sig = null;
+      continue;
+    }
+    if (boxes || st.fields.some((f) => f.kind === "password")) {
+      if ((alert && still > 1000) || Date.now() - at > 12000) {
+        await vault.spoil(site).catch(() => {});
+        await t.eval(CLEAR_JS, 2000).catch(() => {});
+        s.said = "저장된 비밀번호로는 로그인되지 않았어요. 지금 쓰는 비밀번호를 넣어 주세요.";
+        return "wrong";
+      }
+      continue;
+    }
+    if (still < 1500 || !st.ready || st.pending || !t.quiet(800)) continue;
+    if (st.hard || st.approve || st.blocked || st.fields.some((f) => f.secret)) return "rest";
+    if (st.proof || st.url.split("#")[0] !== from.split("#")[0]) return "done";
+    if (still > 3500) return "rest"; // no evidence: the person looks
+  }
+  return sent ? "rest" : "";
+}
+
+// ---- following the page ----------------------------------------------------------------------------------------
+// While a phone is connected the page is looked at again and again: a slow login that moves on by itself, a login
+// window that opens or closes, a page that stops answering. Every 400 ms just after the user did something, else 2 s.
+function watch(s) {
+  clearInterval(s.watch);
+  s.watch = setInterval(() => {
+    if (s.looking || s.dialog || s.busy || s.done) return; // goes on without the phone: it is in another app for the approval
+    if (Date.now() - (s.actedAt || 0) > 8000 && Date.now() - (s.lookedAt || 0) < 2000) return;
+    s.looking = true;
+    s.lookedAt = Date.now();
+    look(s).catch((e) => log("look failed: " + e.message)).finally(() => { s.looking = false; });
+  }, 400);
+  s.watch.unref?.();
+}
+
+function acted(s) { s.acted = true; s.unsure = false; s.back0 = false; s.actedAt = Date.now(); s.told = false; s.same = 0; s.lastSig = null; }
+
+async function look(s) {
+  if (await followWindows(s)) return;
+  let st;
+  try { st = await readState(s); s.misses = 0; } catch (e) {
+    if (s.dialog || s.done || !s.phone?.open) { s.misses = 0; return; }
+    if (!/TIMEOUT/.test(e.message)) return; // moving to another page: look again
+    // Not answering. Once: say so. Twice: replace the tab (a page busy for a moment keeps what the user typed).
+    s.misses = (s.misses || 0) + 1;
+    if (s.misses === 1) return push(s, { t: "busy", text: "화면이 멈춰서 다시 불러오고 있어요. 잠시만 기다려 주세요." });
+    s.misses = 0;
+    return reopen(s);
+  }
+  if (s.live && Date.now() - s.lastFrame >= 4000) shotOnce(s).catch(() => {});
+  if (st.sig !== s.lastSig) { s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
+  s.same++;
+  const since = Date.now() - (s.actedAt || 0);
+  // The fields the user worked on are gone. That alone is not "done": the site may be thinking, or the next step may be
+  // on its way. Done needs a page that has come to rest and evidence that it went through; without evidence the
+  // person decides, on the live screen.
+  if (st.empty && s.had && s.acted && !s.undone) {
+    const still = Date.now() - s.sameAt;
+    if (!st.ready || st.pending || !s.cdp.quiet(800)) {
+      if (still > 12000 && s.phone?.open) { s.unsure = true; return show(s, { ...st, step: "screen" }, { note: "사이트가 오래 걸리고 있어요. 화면을 보고 다 됐으면 '다 했어요'를 눌러 주세요." }); }
+      return;
+    }
+    const elsewhere = s.typedHost && s.typedHost !== st.host && st.size > 100; // back on the site that asked for the login
+    if (still >= 1500 && (st.proof || elsewhere || s.back0)) {
+      s.site = { url: st.url, host: st.host, title: st.title };
+      finish(s, "done");
+      return push(s, { t: "done", host: st.host, kept: !!s.keep?.item });
+    }
+    if (still >= 2500 && s.phone?.open) { s.unsure = true; return show(s, { ...st, step: "screen" }, { note: "화면을 보고, 다 됐으면 '다 했어요'를 눌러 주세요. 할 일이 남았으면 이어서 하면 돼요." }); }
+    return;
+  }
+  if (s.live) await places(s);
+  if (st.sig !== s.shown) return show(s, st);
+  // Sent, and seconds later the page still asks for the same thing without saying why.
+  if (s.filled && !s.told && since > 4000) {
+    s.told = true;
+    s.filled = false;
+    return show(s, st, st.step === "screen" || s.said || st.alert ? {} : { note: "아직 다음 화면으로 넘어가지 않았어요. 넣은 내용이 맞는지 확인하고 다시 해 주세요." });
+  }
+}
+
+// "Log in with ..." often opens its own window. Follow the window this tab opened, and come back when it closes.
+async function followWindows(s) {
+  const all = await browser.targets();
+  const child = all.find((t) => t.openerId === s.tab && t.targetId !== s.tab && (isWeb(t.url) || t.url === "about:blank") && !(s.seen ||= []).includes(t.targetId));
+  let to = null;
+  if (child) { s.seen.push(child.targetId); (s.back ||= []).push(s.tab); to = child.targetId; }
+  else if (!all.some((t) => t.targetId === s.tab)) {
+    while (s.back?.length && !to) { const b = s.back.pop(); if (all.some((t) => t.targetId === b)) to = b; }
+    if (!to) { await push(s, { t: "error", code: "tab-gone" }); finish(s, "failed", "tab-closed"); return true; }
+    s.back0 = true; // the login window closed itself after the user worked in it
+  }
+  if (!to) return false;
+  await stopLive(s);
+  s.cdp?.close();
+  s.cdp = null;
+  s.frames = null;
+  s.tab = to;
+  s.lastSig = null;
+  saveSessions();
+  return true;
+}
+
+// The tab is stuck: open the same address in a new one and tell the phone what was lost.
+async function reopen(s) {
+  log("tab not answering; reopening it");
+  const url = s.site?.url, before = s.step;
+  if (!isWeb(url)) return;
+  s.cdp?.close();
+  s.cdp = null;
+  s.live = false;
+  // Close the stuck tab first: a new tab on the same site could otherwise land in the same hung renderer.
+  await fetch(`http://127.0.0.1:${browser.port}/json/close/${s.tab}`).catch(() => {});
+  await sleep(500);
+  s.tab = (await browser.open(url, true)).id;
+  saveSessions();
+  s.forcedScreen = false;
+  s.acted = false;
+  let st = null;
+  for (let i = 0; i < 25 && !(st?.ready && st.url !== "about:blank"); i++) { await sleep(300); st = await readState(s).catch(() => null); }
+  if (!st) return;
+  await show(s, st, { note: before !== st.step ? "화면이 멈춰서 같은 페이지를 새로 열었어요. 하던 단계가 처음으로 돌아갔어요. 다시 해 주세요." : "화면이 멈춰서 같은 페이지를 새로 열었어요. 넣던 내용이 있으면 다시 넣어 주세요." });
+}
+
+// ---- live screen (CAPTCHA, keypads, anything a card cannot do) -------------------------------------------------
+async function startLive(s) {
+  if (s.live && s.cdp && !s.cdp.closed) return;
+  const t = await tabOf(s);
+  s.live = true;
+  s.lastFrame = Date.now();
+  await size(s, t);
+  // Chrome only sends frames when something changes: ask once so the phone has a picture now.
+  shotOnce(s).catch(() => {});
+}
+
+// The page gets the size of the phone's free space, so the picture fits without scrolling our own page, and shrinks
+// when the keyboard opens (the field being typed into then stays visible).
+async function size(s, t) {
+  const v = s.view || VIEW;
+  await t.send("Emulation.setDeviceMetricsOverride", { ...v, deviceScaleFactor: 2, mobile: true });
+  await t.send("Page.stopScreencast").catch(() => {});
+  await t.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: v.width * 2, maxHeight: v.height * 2 });
+}
+function setView(s, m) {
+  const w = Math.round(Number(m.w)), h = Math.round(Number(m.h));
+  if (!(w >= 200 && w <= 1400 && h >= 150 && h <= 1600)) return false;
+  // Pages made for phones expect about 390 wide; a wide phone (landscape) keeps its own width.
+  const k = Math.max(1, 360 / w);
+  const v = { width: Math.round(w * k), height: Math.round(h * k) };
+  if (s.view && s.view.width === v.width && s.view.height === v.height) return false;
+  s.view = v;
+  return true;
+}
+
+async function stopLive(s) {
+  if (s.phone) s.phone.placesKey = null;
+  if (!s.live || !s.cdp || s.cdp.closed) { s.live = false; return; }
+  s.live = false;
+  await s.cdp.send("Page.stopScreencast", {}, 3000).catch(() => {});
+  await s.cdp.send("Emulation.clearDeviceMetricsOverride", {}, 3000).catch(() => {});
+}
+
+async function onFrame(s, f) {
+  s.cdp?.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
+  if (!s.live) return;
+  s.lastFrame = Date.now();
+  pushFrame(s, f.data);
+}
+
+async function shotOnce(s) {
+  const t = await tabOf(s);
+  s.lastFrame = Date.now();
+  const r = await t.send("Page.captureScreenshot", { format: "jpeg", quality: 55 }, 4000);
+  if (s.live) pushFrame(s, r.data);
+}
+
+// ---- what the phone can ask ------------------------------------------------------------------------------------
+async function mouse(t, x, y) {
+  for (const type of ["mouseMoved", "mousePressed", "mouseReleased"])
+    await t.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+}
+
+const KEYS = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowRight: 39 };
+async function key(t, k) {
+  const code = Object.hasOwn(KEYS, k) ? KEYS[k] : 0;
+  if (!code) return;
+  const base = { key: k, code: k, windowsVirtualKeyCode: code, nativeVirtualKeyCode: code };
+  await t.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
+  if (k === "Enter") await t.send("Input.dispatchKeyEvent", { type: "char", ...base, text: "\r" });
+  await t.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+// What is under a point, looking through frames: { t, frameId, info } where t and frameId say where to run code.
+async function hit(s, t, x, y) {
+  let at = { t, frameId: t.id, info: await t.eval(HIT_JS(x, y), 3000) };
+  for (let depth = 0; at.info.kind === "frame" && depth < 4; depth++) {
+    x -= at.info.x; y -= at.info.y;
+    try {
+      const frameId = await at.t.frameOf(at.frameId);
+      let ft = at.t;
+      let info = await ft.eval(HIT_JS(x, y), 3000, frameId).catch(() => null);
+      if (!info) { // a frame from another site runs in its own process
+        s.frames ||= new Map();
+        ft = s.frames.get(frameId);
+        if (!ft || ft.closed) { ft = await browser.attach(frameId); s.frames.set(frameId, ft); }
+        info = await ft.eval(HIT_JS(x, y), 3000);
+      }
+      at = { t: ft, frameId, info };
+    } catch { break; }
+  }
+  return at;
+}
+const point = (s, m) => { const v = s.view || VIEW; return [unit(m.x) * v.width, unit(m.y) * v.height]; };
+const press = (t, type, x, y, buttons) => t.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
+
+// One character as a key press: code boxes often listen for keys, not for text.
+async function typeKey(t, c) {
+  const digit = /^[0-9]$/.test(c), base = { key: c, ...(digit ? { code: "Digit" + c, windowsVirtualKeyCode: 48 + +c } : {}) };
+  await t.send("Input.dispatchKeyEvent", { type: "keyDown", ...base, text: c, unmodifiedText: c });
+  await t.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+
+const unit = (n) => Math.min(1, Math.max(0, Number(n) || 0));
+
+// Types into the page's boxes and sends the form. Nothing is typed unless every field is still the one that was seen,
+// and each is checked again right before its text goes in. false: the page changed. Never logged.
+async function typeIn(s, t, list, host, sent = () => {}) {
+  const focus = (f, i = 0) => t.eval(FOCUS_JS(f.fid, i, host, f.kind), 5000);
+  for (const [f] of list) if ((await focus(f)).no) return false;
+  s.typedHost = host;
+  for (const [f, v] of list) {
+    const at = await focus(f);
+    if (at.no) return false;
+    await mouse(t, at.x, at.y);
+    if (f.kind === "otp") {
+      const chars = [...v.replace(/\s/g, "")].slice(0, f.split || 12);
+      for (let i = 0; i < chars.length; i++) {
+        if ((f.split || i === 0) && (await focus(f, f.split ? i : 0)).no) break; // sent by itself after the last one
+        await typeKey(t, chars[i]);
+      }
+      continue;
+    }
+    if ((await focus(f)).no) return false;
+    await t.send("Input.insertText", { text: v });
+  }
+  await sent();
+  const last = list.at(-1)[0];
+  const b = await t.eval(SUBMIT_JS(last.fid), 5000).catch(() => null);
+  if (b) await mouse(t, b.x, b.y);
+  else if (last.kind !== "otp" || !(await focus(last, 0)).no) await key(t, "Enter");
+  return true;
+}
+
+// The user ticked "sign in by itself next time" (or unticked it) on the card. Held in memory until the login is through.
+function remember(s, list, on) {
+  const url = s.site?.url, site = siteOf(url), of = (k) => list.find(([f]) => f.kind === k);
+  const pass = of("password"), id = of("username") || list.find(([f]) => f.kind === "text" && !f.secret);
+  if (!pass) { if (id && list.length === 1 && site) s.who = { site, user: id[1], idPath: pathIn(url) }; return; }
+  s.keep = null;
+  if (!site) return;
+  if (!on) { s.keep = { site, drop: true }; return; }
+  const who = s.who?.site === site ? s.who : null;
+  s.keep = { site, item: { user: id ? id[1] : who?.user || "", idPath: who?.idPath, pass: pass[1] } };
+}
+
+async function handle(s, m) {
+  const t = await tabOf(s);
+  switch (m.op) {
+    case "fill": {
+      // Values come from the phone's card.
+      const list = Object.entries(m.values || {}).filter(([f]) => s.kinds?.[f]).map(([f, v]) => [s.kinds[f], String(v).slice(0, 1000)]);
+      const refuse = async () => {
+        s.shown = null; s.lastSig = null; s.lookedAt = 0; s.actedAt = Date.now();
+        await push(s, { t: "redo" });
+        const st = await readState(s).catch(() => null);
+        if (st && st.step !== "none") await show(s, st, { note: "화면이 바뀌어서 아무것도 넣지 않았어요. 다시 확인하고 넣어 주세요." });
+      };
+      if (!list.length || list.length !== Object.keys(m.values || {}).length) return refuse();
+      const before = s.site;
+      if (!(await typeIn(s, t, list, m.host, () => { acted(s); s.filled = true; if (before?.host === m.host) remember(s, list, m.keep === true); return push(s, { t: "got" }); }))) return refuse();
+      return;
+    }
+    case "screen":
+      s.forcedScreen = true;
+      return show(s, await readState(s));
+    case "tap": {
+      if (!s.live) return;
+      const [x, y] = point(s, m), h = await hit(s, t, x, y);
+      s.picked = h;
+      // A list or a calendar opens as a window of the computer, which the phone cannot see: use the phone's own.
+      if (h.info.kind === "select" || h.info.kind === "date") return push(s, { t: "pick", ...h.info });
+      acted(s);
+      await press(t, "mouseMoved", x, y, 0);
+      await press(t, "mousePressed", x, y, 1);
+      await sleep(Math.min(250, Math.max(40, Number(m.ms) || 60))); // as long as the finger was down
+      await press(t, "mouseReleased", x, y, 0);
+      await sleep(120);
+      if (s.dialog) return;
+      places(s).catch(() => {});
+      return push(s, { t: "focus", ...(await h.t.eval(FOCUSED_JS, 3000, h.frameId).catch(() => ({ field: false }))) });
+    }
+    case "pick":
+      if (s.picked) { acted(s); await s.picked.t.eval(PICK_JS(m.value), 3000, s.picked.frameId); }
+      return;
+    // A finger that moves: drags what can be dragged (a slider puzzle), scrolls everything else, as on any phone.
+    // Holding still first ("hold") presses the button down, so anything can be dragged or long-pressed.
+    case "down": {
+      if (!s.live) return;
+      const [x, y] = point(s, m);
+      s.finger = { x, y, sx: x, sy: y, drag: (await hit(s, t, x, y)).info.kind === "drag", pressed: false };
+      return;
+    }
+    case "hold": case "move": {
+      const f = s.finger;
+      if (!s.live || !f) return;
+      const [x, y] = m.op === "hold" ? [f.x, f.y] : point(s, m);
+      if (!f.pressed && (f.drag || m.op === "hold")) {
+        await press(t, "mouseMoved", f.sx, f.sy, 0);
+        await press(t, "mousePressed", f.sx, f.sy, 1);
+        f.pressed = true;
+      }
+      if (f.pressed) await press(t, "mouseMoved", x, y, 1);
+      else await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: f.sx, y: f.sy, deltaX: f.x - x, deltaY: f.y - y });
+      f.x = x; f.y = y;
+      return;
+    }
+    case "up": {
+      const f = s.finger;
+      s.finger = null;
+      if (f && !f.pressed) setTimeout(() => places(s).catch(() => {}), 250);
+      if (!f?.pressed) return;
+      acted(s);
+      return press(t, "mouseReleased", f.x, f.y, 0);
+    }
+    case "view":
+      if (setView(s, m) && s.live) await size(s, t);
+      return;
+    case "edit": // what changed in the phone's own text box: some characters taken off the end, some added
+      if (!s.live) return;
+      for (let i = Math.min(200, Number(m.del) || 0); i > 0; i--) await key(t, "Backspace");
+      if (m.s) await t.send("Input.insertText", { text: String(m.s).slice(0, 1000) });
+      return;
+    case "file":
+      return upload(s, m);
+    case "key":
+      if (m.k === "Enter") acted(s);
+      if (s.live) await key(t, m.k);
+      return;
+    case "scroll":
+      if (s.live) await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: VIEW.width / 2, y: VIEW.height / 2, deltaX: 0, deltaY: Math.max(-2000, Math.min(2000, Number(m.dy) || 0)) });
+      return;
+    case "done":
+      finish(s, "done");
+      return push(s, { t: "done", kept: !!s.keep?.item });
+    case "cant":
+      return s.blocked ? finish(s, "failed", s.blocked) : finish(s, "cancelled", "user");
+  }
+}
+
+// A file or photo picked on the phone, in pieces: { i, n, name, data, end }. Kept in a private folder only until the
+// site has it (removed ten minutes after the link ends, and at every start).
+const UPLOADS = join(DIR, "uploads");
+async function upload(s, m) {
+  const c = s.chooser;
+  if (!c) return;
+  if (m.cancel) { s.chooser = null; s.up = null; return; }
+  if (!s.up) s.up = { files: [], size: 0 };
+  if (!s.uploads) { s.uploads = join(UPLOADS, randomBytes(9).toString("hex")); mkdirSync(s.uploads, { recursive: true }); }
+  const i = Number(m.i);
+  if (!Number.isInteger(i) || i < 0 || i > 20 || (i > 0 && !c.multiple)) return;
+  if (!s.up.files[i]) {
+    // eslint-disable-next-line no-control-regex
+    const name = String(m.name || "file").normalize("NFC").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").slice(-100) || "file";
+    const dir = join(s.uploads, randomBytes(4).toString("hex"));
+    mkdirSync(dir);
+    s.up.files[i] = join(dir, name);
+    writeFileSync(s.up.files[i], "", { mode: 0o600 });
+  }
+  const data = Buffer.from(String(m.data || ""), "base64");
+  s.up.size += data.length;
+  if (s.up.size > MAX_UPLOAD) { s.up = null; s.chooser = null; return push(s, { t: "notice", text: "파일이 너무 커요. 50MB보다 작은 파일을 골라 주세요." }); }
+  appendFileSync(s.up.files[i], data);
+  if (!m.end) return;
+  const files = s.up.files.filter(Boolean);
+  s.up = null;
+  s.chooser = null;
+  acted(s);
+  await c.cdp.send("DOM.setFileInputFiles", { files, backendNodeId: c.node });
+  return push(s, { t: "sent" });
+}
+
+// ---- phone connections -----------------------------------------------------------------------------------------
+const hash = (v) => createHash("sha256").update(String(v)).digest("base64url");
+let strangers = 0; // connections that have not proved a key yet
+
+function onPhone(conn) {
+  if (strangers >= 40) return conn.close(1013);
+  strangers++;
+  conn.nonce = randomBytes(18).toString("base64url");
+  let cand = null, s = null, inSeq = 0, known = false, q = Promise.resolve();
+  const settle = () => { if (!known) { known = true; strangers--; clearTimeout(late); } };
+  const late = setTimeout(() => { if (!known) conn.close(1008); }, 15000);
+  conn.send(JSON.stringify({ t: "nonce", n: conn.nonce, v: VERSION }));
+  const deny = (why) => { conn.send(JSON.stringify({ t: "deny", why })); setTimeout(() => conn.close(4000), 50); };
+
+  async function message(text) {
+    if (!conn.open) return;
+    if (!cand) { // 1. which link, and proof of its key (one try per connection; the key has 256 bits)
+      const h = JSON.parse(text);
+      const c = sessions.get(String(h.id));
+      if (!c || !(await K.checkProof(c.k, conn.nonce, String(h.proof)))) return deny("expired");
+      if (!alive(c) && !(c.done === "done" && Date.now() - c.doneAt < UNDO)) return deny(c.done === "done" ? "done" : c.done ? "finished" : "expired");
+      settle();
+      cand = c;
+      return;
+    }
+    const { seq, msg } = await K.open(cand.k, "p", conn.nonce, text);
+    if (seq <= inSeq) return;
+    inSeq = seq;
+    if (!s) { // 2. which phone: the first one that does something keeps the link (opening alone does not: a preview
+      // program may open it, or the user moves from KakaoTalk's browser to Safari)
+      if (msg.op !== "hello" || !/^[\w-]{20,64}$/.test(msg.device || "")) return conn.close(1008);
+      const d = hash(msg.device);
+      if (cand.device && cand.device !== d) { conn.send(await K.seal(cand.k, "c", conn.nonce, 1, { t: "end", why: "other-phone" })); return setTimeout(() => conn.close(4000), 50); }
+      if (cand.phone && cand.phone !== conn) cand.phone.close(4001); // the newest page: a reload, or Safari after KakaoTalk
+      conn.device = d;
+      s = cand;
+      s.phone = conn;
+      setView(s, msg);
+      if (!s.opened) { s.opened = Date.now(); s.first = true; }
+      s.last = Date.now();
+      saveSessions();
+      log(`phone joined (${origin(s.site?.url)})`);
+      if (s.done) return push(s, { t: "done", kept: !!s.keep?.item });
+      if (s.dialog) { s.joining = true; return push(s, s.dialog.ask); } // the page is stopped by its own question
+      return sendState(s);
+    }
+    if (s.done) {
+      if (msg.op !== "reopen" || s.done !== "done" || s.released) return;
+      clearTimeout(s.release);
+      s.done = false;
+      s.last = Date.now();
+      s.forcedScreen = s.undone = true; // our guess was wrong: from here the user says when it is over
+      saveSessions();
+      return sendState(s);
+    }
+    if (msg.op === "ping") return push(s, { t: "pong" });
+    if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return pumpFrames(s, conn); }
+    if (!s.device && msg.op !== "view") { s.device = conn.device; saveSessions(); }
+    if (!alive(s)) return finish(s, "expired");
+    s.last = Date.now();
+    s.busy = true;
+    try { await handle(s, msg); } finally { s.busy = false; }
+  }
+
+  conn.on("message", (text) => {
+    // An open confirm() blocks the page and with it the queue, so its answer goes around the queue.
+    if (s?.dialog) {
+      K.open(s.k, "p", conn.nonce, text).then(({ seq, msg }) => {
+        if (seq <= inSeq) return;
+        inSeq = seq;
+        if (msg.op === "ping") return push(s, { t: "pong" });
+        if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return; }
+        if (msg.op !== "dialog") return;
+        s.device ||= conn.device;
+        acted(s);
+        answer(s, msg.ok, msg.text);
+      }).catch(() => {});
+      return;
+    }
+    q = q.then(() => message(text)).catch((e) => {
+      log(`phone message failed: ${e.message}`);
+      if (!cand) return conn.close(1008);
+      if (s) push(s, { t: "error", code: errCode(e) }).catch(() => {});
+    });
+  });
+  conn.on("close", () => {
+    settle();
+    if (s && s.phone === conn) { 
+      s.phone = null;
+      s.hostShown = "";
+      if (s.finger?.pressed && s.cdp) press(s.cdp, "mouseReleased", s.finger.x, s.finger.y, 0).catch(() => {});
+      s.finger = null;
+      stopLive(s).catch(() => {});
+    }
+  });
+}
+
+function errCode(e) {
+  const m = String(e.message || e);
+  if (/TAB_CLOSED|No target|ATTACH_FAILED/.test(m)) return "tab-gone";
+  if (/TIMEOUT/.test(m)) return "slow";
+  return "failed";
+}
+
+// ---- agent API (127.0.0.1, token, its own port: the tunnel cannot reach it) ----------------------------------------------------
+function authed(req) {
+  const got = Buffer.from((req.headers.authorization || "").replace(/^Bearer /, ""));
+  const want = Buffer.from(control.token);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+async function body(req) {
+  let b = "";
+  for await (const c of req) { b += c; if (b.length > 1e5) break; }
+  try { return JSON.parse(b || "{}"); } catch { return {}; }
+}
+
+function json(res, code, obj) {
+  res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(obj));
+}
+
+async function waitTunnel(ms) {
+  if (!tunnel) return true;
+  const end = Date.now() + ms;
+  while (Date.now() < end) { if (tunnel.ready) return true; await sleep(250); }
+  return tunnel.ready;
+}
+
+// The second way in (Tailscale, when the user has it), opened only while Cloudflare's does not work.
+let backup = null, opening = null;
+const useBackup = () => backup ? Promise.resolve(backup) : (opening ||= openBackup(DIR, phonePort, log).then((u) => (backup = u)).finally(() => { opening = null; }));
+
+// Links already given that no longer work: the agent's wait returns with the new one to pass on. (The phone's own
+// secret was stored for the old address, so the new one starts without.)
+function moveLinks(url) {
+  for (const s of sessions.values()) {
+    if (!alive(s) || !s.base || s.base === url || (backup && s.base === backup)) continue;
+    s.base = url; s.device = null; s.moved = true;
+    if (!s.opened) s.created = Date.now(); else s.last = Date.now();
+    for (const w of s.waiters.splice(0)) w();
+  }
+  saveSessions();
+}
+
+const signing = new Map(); // tab -> a sign-in with a kept login that is going on
+let byHand = null;
+let usedAt = Date.now();
+async function api(req, res, url) {
+  if (!authed(req)) return json(res, 403, { error: "forbidden" });
+  if (url.pathname !== "/api/status") usedAt = Date.now();
+  if (url.pathname === "/api/status") {
+    return json(res, 200, {
+      version: VERSION, pid: process.pid, tunnel: tunnel ? { ready: tunnel.ready, url: tunnel.ready ? tunnel.url : null, protocol: tunnel.protocol, problem: tunnel.ready ? null : tunnel.lastError || null } : "off",
+      // Starting it, or fetching it the first time, can take a while: said, not waited for.
+      browser: await Promise.race([browser.version().then((v) => v.Browser).catch((e) => "error: " + e.message), sleep(2500).then(() => "starting")]),
+      sessions: [...sessions.values()].filter(alive).map((s) => ({ id: s.id, host: s.site?.host, opened: !!s.opened, phone: !!s.phone?.open })),
+    });
+  }
+  if (url.pathname === "/api/cdp" || url.pathname === "/api/by-hand" || url.pathname === "/api/page") {
+    // While a person types in it, nobody new gets hold of the browser.
+    if (signing.size || [...sessions.values()].some((s) => !s.released && (alive(s) || s.done) && s.opened)) return json(res, 409, { error: "in-use" });
+  }
+  if (url.pathname === "/api/by-hand" && req.method === "POST") {
+    const b = await body(req);
+    if (!isWeb(b.url)) return json(res, 400, { error: "bad-url" });
+    byHand = browser.byHand(b.url).finally(() => { byHand = null; });
+    await Promise.race([byHand, sleep(50 * 60000)]);
+    return json(res, 200, { ok: true });
+  }
+  if (byHand && url.pathname !== "/api/status" && url.pathname !== "/api/wait") return json(res, 409, { error: "at-computer" });
+  if (url.pathname === "/api/cdp") {
+    await browser.start();
+    return json(res, 200, { port: browser.port, ws: (await browser.version()).webSocketDebuggerUrl });
+  }
+  // For agents without a browser tool of their own: read the page, take a picture, run a line of JavaScript in it.
+  if (url.pathname === "/api/page" && req.method === "POST") {
+    const b = await body(req);
+    let tab;
+    try { tab = await pickTab({ match: b.match, tab: b.tab }); } catch (e) { return json(res, 503, { error: e.message === "WHICH_TAB" ? "which-tab" : "browser", tabs: e.tabs }); }
+    if (!tab) return json(res, 404, { error: "no-tab" });
+    const t = await browser.attach(tab.id);
+    try {
+      // A tab behind another one is not drawn, and some sites then never finish opening the next page.
+      // That looks like a site that refuses us, so the tab comes to the front.
+      await t.send("Page.bringToFront", {}, 5000).catch(() => {});
+      if (b.what === "shot") return json(res, 200, { tab, jpeg: (await t.send("Page.captureScreenshot", { format: "jpeg", quality: 80 })).data });
+      const r = await t.send("Runtime.evaluate", { expression: b.what === "run" ? String(b.js) : "document.body ? document.body.innerText : ''", returnByValue: true, awaitPromise: true, userGesture: true });
+      if (r.exceptionDetails) return json(res, 200, { tab, failed: r.exceptionDetails.exception?.description || r.exceptionDetails.text });
+      return json(res, 200, { tab, value: r.result.value ?? null });
+    } finally { t.close(); }
+  }
+  // Which sites have a kept login (never the login itself), and forgetting them.
+  if (url.pathname === "/api/saved") {
+    try { return json(res, 200, { list: await vault.list() }); } catch { return json(res, 503, { error: "vault-locked" }); }
+  }
+  if (url.pathname === "/api/forget" && req.method === "POST") {
+    const b = await body(req);
+    if (b.all) { await vault.reset(); return json(res, 200, { all: true }); }
+    try { return json(res, 200, { n: await vault.forget(b.site) }); } catch { return json(res, 503, { error: "vault-locked" }); }
+  }
+  if (url.pathname === "/api/open" && req.method === "POST") {
+    const b = await body(req);
+    if (!isWeb(b.url)) return json(res, 400, { error: "bad-url" });
+    const tab = await browser.open(b.url);
+    await fetch(`http://127.0.0.1:${browser.port}/json/activate/${tab.id}`).catch(() => {});
+    return json(res, 200, tab);
+  }
+  if (url.pathname === "/api/ask" && req.method === "POST") {
+    const b = await body(req);
+    let tab;
+    try { tab = await pickTab(b); } catch (e) { return json(res, 503, { error: { NO_BROWSER: "no-browser", BAD_URL: "bad-url", WHICH_TAB: "which-tab" }[e.message] || "browser", tabs: e.tabs }); }
+    if (!tab) return json(res, 404, { error: "no-tab" });
+    // First with the login the user chose to keep; a link only for what is left. One at a time per tab.
+    await signing.get(tab.id);
+    let mine = null, got = "";
+    const handed = () => [...sessions.values()].find((x) => alive(x) && (x.tab === tab.id || x.back?.includes(tab.id)));
+    if (!b.noSaved && vault.any && !handed()) {
+      mine = { tab: tab.id, seen: [], waiters: [], done: false, site: { url: tab.url } };
+      const job = signIn(mine).catch((e) => (log("sign-in failed: " + e.message), ""));
+      signing.set(tab.id, job);
+      got = await job.finally(() => signing.delete(tab.id));
+      if (got) log(`saved login used for ${origin(mine.site.url || tab.url)}: ${got}`);
+      const now = (await browser.tabs().catch(() => [])).find((x) => x.id === tab.id);
+      if (now) Object.assign(tab, { url: now.url, title: now.title });
+      if (got === "done") { mine.cdp?.close(); return json(res, 200, { status: "done", saved: got, tab: { id: tab.id, url: tab.url, title: tab.title } }); }
+      if (!mine.dialog) { mine.cdp?.close(); mine.cdp = null; }
+    }
+    for (let i = 0; tunnel && !tunnel.ready && i < 60 && tunnel.lastError !== "rate-limited"; i++) await sleep(500);
+    const base0 = !tunnel ? `http://127.0.0.1:${phonePort}` : tunnel.ready ? tunnel.url : (await useBackup()) || ((await waitTunnel(tunnel.lastError === "rate-limited" ? 0 : 30000)) ? tunnel.url : null);
+    if (!base0) return json(res, 503, { error: tunnel.lastError === "rate-limited" ? "tunnel-rate-limited" : "no-tunnel" });
+    // One link per tab: asking again for a tab that is still handed over gives the same link.
+    const same = handed();
+    if (same) {
+      if (!same.opened) same.created = Date.now();
+      if (b.why) same.why = String(b.why).slice(0, 120);
+      return json(res, 200, { id: same.id, link: linkOf(same), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, again: true, tailscale: same.base === backup });
+    }
+    const seen = (await browser.targets().catch(() => [])).filter((x) => x.openerId === tab.id).map((x) => x.targetId); // windows opened earlier are not the login's
+    const key = newKey();
+    const k = await K.derive(key);
+    const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, site: { url: tab.url }, auto: got === "rest" });
+    sessions.set(s.id, s);
+    const base = s.base = base0;
+    saveSessions();
+    log(`link made for ${origin(tab.url)}`);
+    return json(res, 200, { id: s.id, link: linkOf(s), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, tailscale: base === backup, saved: got || undefined });
+  }
+  if (url.pathname === "/api/wait") {
+    const s = sessions.get(url.searchParams.get("id"));
+    if (!s) return json(res, 404, { status: "unknown" });
+    const ms = Math.min(+url.searchParams.get("timeout") || 900, 3600) * 1000;
+    if (!s.released && !s.moved) await Promise.race([new Promise((r) => s.waiters.push(r)), sleep(ms)]);
+    if (s.moved && !s.released) { s.moved = false; return json(res, 200, { status: "link-changed", link: linkOf(s), tailscale: s.base === backup }); }
+    return json(res, 200, { status: s.released ? s.done : "timeout", reason: s.reason || null, others: s.reason ? s.others : undefined, host: s.site?.host || null, tab: s.tab });
+  }
+  if (url.pathname === "/api/cancel" && req.method === "POST") {
+    const b = await body(req);
+    const s = sessions.get(b.id);
+    if (s) finish(s, "cancelled", "agent");
+    return json(res, 200, { ok: true });
+  }
+  return json(res, 404, { error: "not-found" });
+}
+
+// ---- the phone's server ----------------------------------------------------------------------------------------
+let phonePort = 0, PHONE_HTML = "";
+// Only names that can be ours: stops another site's name from being pointed at this port.
+const goodHost = (h) => /^[a-z0-9-]+\.trycloudflare\.com$/i.test(h || "") || ((backup || opening) && (backup ? h === new URL(backup).host : /^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443$/i.test(h || ""))) || h === `127.0.0.1:${phonePort}` || h === `localhost:${phonePort}`;
+const pathOf = (req) => String(req.url).split(/[?#]/)[0];
+
+const phoneServer = createServer((req, res) => {
+  const path = pathOf(req);
+  if (!goodHost(req.headers.host)) { res.writeHead(421); return res.end(); }
+  if (path === "/health") { res.writeHead(200, { "cache-control": "no-store" }); return res.end("nod " + VERSION); }
+  if (path !== "/" && !/^\/[\w-]{16}$/.test(path)) { res.writeHead(404); return res.end(); }
+  const n = randomBytes(16).toString("base64");
+  const ws = (/^(127|localhost)/.test(req.headers.host) ? "ws://" : "wss://") + req.headers.host;
+  res.writeHead(200, {
+    "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
+    "x-content-type-options": "nosniff", "x-frame-options": "DENY",
+    "content-security-policy": `default-src 'none'; script-src 'nonce-${n}'; style-src 'unsafe-inline'; img-src data: blob:; connect-src ${ws}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  });
+  res.end(PHONE_HTML.replace("<script>", `<script nonce="${n}">`));
+});
+phoneServer.on("upgrade", (req, socket) => {
+  socket.on("error", () => {});
+  const from = req.headers.origin;
+  if (pathOf(req) !== "/ws" || !goodHost(req.headers.host) || (from && from.replace(/^https?:\/\//, "") !== req.headers.host)) return socket.destroy();
+  acceptUpgrade(req, socket, onPhone);
+});
+
+const apiServer = createServer((req, res) => {
+  let url;
+  try { url = new URL(req.url, "http://x"); } catch { res.writeHead(400); return res.end(); }
+  if (req.headers.host !== `127.0.0.1:${control.port}`) { res.writeHead(421); return res.end(); }
+  api(req, res, url).catch((e) => {
+    log("api error " + e.message);
+    try { json(res, 500, { error: "internal" }); } catch {}
+  });
+});
+
+async function listen(server, ports) {
+  for (const port of ports) {
+    try {
+      await new Promise((ok, bad) => { server.once("error", bad); server.listen(port, "127.0.0.1", ok); });
+      return server.address().port;
+    } catch (e) { if (e.code !== "EADDRINUSE" && e.code !== "EACCES") throw e; }
+  }
+  throw new Error("no free port");
+}
+
+async function main() {
+  const { KEYS_JS } = await import("./keys.mjs");
+  PHONE_HTML = readFileSync(join(HERE, "phone.html"), "utf8").replace("/*KEYS_JS*/", () => KEYS_JS);
+  rmSync(UPLOADS, { recursive: true, force: true });
+  await loadSessions();
+  if (bridge) {
+    try { await bridge.start(); writePrivate(join(DIR, "extension.json"), JSON.stringify({ port: bridge.port, secret: bridge.secret })); }
+    catch (e) { log("no way to the extension: " + e.message); browser.bridge = null; }
+  }
+  phonePort = await listen(phoneServer, [+process.env.NOD_PORT || 47380, 0]);
+  control.port = await listen(apiServer, [0]);
+  writePrivate(join(DIR, "control.json"), JSON.stringify(control));
+  log(`daemon ${VERSION}, phone port ${phonePort} (pid ${process.pid})`);
+  if (!process.env.NOD_NO_TUNNEL) {
+    tunnel = new Tunnel(DIR, phonePort, log);
+    tunnel.on("ready", moveLinks);
+    // Cloudflare is gone while a link is out: move it to the second way in, if there is one.
+    tunnel.on("down", () => { if ([...sessions.values()].some((s) => alive(s) && s.base !== backup)) useBackup().then((u) => u && !tunnel.ready && moveLinks(u)).catch(() => {}); });
+    tunnel.start().catch((e) => log("tunnel failed: " + e.message));
+  }
+  setInterval(() => {
+    for (const s of sessions.values()) if (!alive(s) && !s.done) finish(s, "expired");
+    for (const [id, s] of sessions) if (s.released && Date.now() - s.doneAt > 3600000) { sessions.delete(id); }
+    if (backup && tunnel?.ready && ![...sessions.values()].some((s) => alive(s) && s.base === backup)) { backup = null; closeBackup(DIR).catch(() => {}); }
+    saveSessions();
+  }, 15000).unref();
+  // The browser gets its security updates here, while no link is out and no agent has used it for an hour.
+  setInterval(() => { if (![...sessions.values()].some((s) => alive(s) || !s.released) && Date.now() - usedAt > 3600000) browser.update(log).catch((e) => log("browser not updated: " + e.message)); }, 12 * 3600000).unref();
+  const bye = () => { tunnel?.stop(); process.exit(0); };
+  // One bad request or a page that vanished must not take the whole program down.
+  process.on("unhandledRejection", (e) => log("unhandled: " + (e?.message || e)));
+  process.on("SIGTERM", bye);
+  process.on("SIGINT", bye);
+}
+
+main().catch((e) => { log("could not start: " + e.message); process.exit(1); });
