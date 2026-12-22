@@ -16,7 +16,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.4.0";
+export const VERSION = "2.4.1";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -231,6 +231,8 @@ async function readState(s) {
   s.blocked = st.blocked;
   // The screen is also the way for a page with no fields we understand (a QR code, a keypad made of pictures).
   st.empty = st.step === "none";
+  if (!s.acted) s.before = [...new Set([...(s.before || []), ...st.words])];
+  st.proof = st.few && st.words.some((w) => !s.before?.includes(w));
   if (st.approve) s.had = s.acted = true; // the person acts in another app; what follows is watched for
   if (!st.empty) s.unsure = false;
   if (s.forcedScreen || (st.empty && (s.unsure || !(s.had && s.acted)))) st.step = "screen";
@@ -243,7 +245,7 @@ async function show(s, st, extra = {}) {
   s.site = { url: st.url, host: st.host, title: st.title };
   s.step = st.step;
   s.shown = st.sig;
-  const { sig, empty, ready, url, pending, proof, size: _, auto, hard, ...view } = st;
+  const { sig, empty, ready, url, pending, proof, few, words, size: _, auto, hard, ...view } = st;
   if (keepable(st)) view.keep = (await vault.get(siteOf(url)).then((i) => (i ? "on" : "off"), () => "")) || undefined;
   if (!s.phone?.open) return;
   // Another site than before (a login or payment page elsewhere): said out loud, not only in the address line.
@@ -375,6 +377,7 @@ async function look(s) {
     s.misses = 0;
     return reopen(s);
   }
+  if (s.live && st.ready && s.fitFor !== st.url.split("#")[0]) await size(s, s.cdp); // another page: its own width
   if (s.live && Date.now() - s.lastFrame >= 4000) shotOnce(s).catch(() => {});
   if (st.sig !== s.lastSig) { s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
   s.same++;
@@ -465,7 +468,16 @@ async function startLive(s) {
 // when the keyboard opens (the field being typed into then stays visible).
 async function size(s, t) {
   const v = s.view || VIEW;
-  await t.send("Emulation.setDeviceMetricsOverride", { ...v, deviceScaleFactor: 2, mobile: true });
+  // Only the window gets narrow. The screen stays the size it really is: a Mac or Windows browser that claims a screen
+  // as small as a phone contradicts itself, and a government site refused every lookup from it (2026-12-22).
+  s.screen ||= await t.eval("({ screenWidth: screen.width, screenHeight: screen.height })", 2000).catch(() => null);
+  const set = (width, height) => { s.real = { width, height }; return t.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false, ...s.screen }); };
+  await set(v.width, v.height);
+  await t.send("Emulation.setScrollbarsHidden", { hidden: true }).catch(() => {});
+  // A page not made for phones and too wide for the narrow window is shown whole, 980 wide, as a phone does.
+  const page = await t.eval("({ url: location.href.split('#')[0], ready: document.readyState === 'complete', wide: !document.querySelector('meta[name=viewport]') && document.documentElement.scrollWidth > innerWidth + 20 })", 2000).catch(() => null);
+  s.fitFor = page?.ready ? page.url : null;
+  if (page?.wide) await set(980, Math.round((v.height * 980) / v.width));
   await t.send("Page.stopScreencast").catch(() => {});
   await t.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: v.width * 2, maxHeight: v.height * 2 });
 }
@@ -486,6 +498,7 @@ async function stopLive(s) {
   s.live = false;
   await s.cdp.send("Page.stopScreencast", {}, 3000).catch(() => {});
   await s.cdp.send("Emulation.clearDeviceMetricsOverride", {}, 3000).catch(() => {});
+  await s.cdp.send("Emulation.setScrollbarsHidden", { hidden: false }, 3000).catch(() => {});
 }
 
 async function onFrame(s, f) {
@@ -537,7 +550,7 @@ async function hit(s, t, x, y) {
   }
   return at;
 }
-const point = (s, m) => { const v = s.view || VIEW; return [unit(m.x) * v.width, unit(m.y) * v.height]; };
+const point = (s, m) => { const v = s.real || s.view || VIEW; return [unit(m.x) * v.width, unit(m.y) * v.height]; };
 const press = (t, type, x, y, buttons) => t.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
 
 // One character as a key press: code boxes often listen for keys, not for text.
@@ -674,7 +687,7 @@ async function handle(s, m) {
       if (s.live) await key(t, m.k);
       return;
     case "scroll":
-      if (s.live) await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: VIEW.width / 2, y: VIEW.height / 2, deltaX: 0, deltaY: Math.max(-2000, Math.min(2000, Number(m.dy) || 0)) });
+      if (s.live) await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: (s.real || VIEW).width / 2, y: (s.real || VIEW).height / 2, deltaX: 0, deltaY: Math.max(-2000, Math.min(2000, Number(m.dy) || 0)) });
       return;
     case "done":
       finish(s, "done");

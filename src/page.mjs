@@ -19,6 +19,7 @@ export const BLOCKED = {
 export const OTP_SRC = "(인증\\s*번호|인증\\s*코드|otp|verification|one.?time|보안\\s*코드|확인\\s*코드|sms)";
 
 // Words that say a login or payment went through. Without such evidence the person is asked, never "done" by guess.
+// Words the page showed before the person did anything are no evidence ("Welcome to ..." on a front page).
 export const PROOF_SRC = "(로그아웃|환영합니다|마이\\s*페이지|내 정보|내 계정|반갑습니다|로그인(이|에)?\\s*(완료|성공|되었)|결제(가|를)?\\s*(완료|성공|되었)|log ?out|sign ?out|my account|welcome|signed in|payment (complete|successful))";
 export const BUSY_SRC = "(처리\\s*중|로딩|불러오는 중|잠시만|기다려|이동\\s*중|확인하고 있|loading|please wait|processing|redirecting)";
 
@@ -98,7 +99,7 @@ export const STATE_JS = `(() => {${BASE}
     return { url: location.href, host: location.host, secure: location.protocol === "https:", ready: document.readyState === "complete", title: document.title.slice(0, 80), step, hard: captcha || keypad || frame, fields: out, alert: bad, approve, blocked, others,
       auto: caps.length > 0 && caps.every((e) => /turnstile/i.test([e.src, cls(e), e.id].join(" "))),
       pending: covered || spinner || (few && (text.trim().length < 2 || (text.length < 400 && new RegExp(${JSON.stringify(BUSY_SRC)}, "i").test(text)))),
-      proof: few && new RegExp(${JSON.stringify(PROOF_SRC)}, "i").test(text + " " + document.title), size: text.length };
+      few, words: [...new Set([...(text + " " + document.title).matchAll(new RegExp(${JSON.stringify(PROOF_SRC)}, "gi"))].map((m) => m[0].replace(/\\s+/g, "").toLowerCase()))], size: text.length };
   }
 })()`;
 

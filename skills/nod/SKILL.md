@@ -84,9 +84,11 @@ Logins are kept, so look first whether the page is still logged in before asking
 
 ## 5. When the site turns nod's browser away
 
-nod uses a browser of its own (Google's Chrome for Testing, fetched at install, nothing for the user to set up). Google's sign-in lets it in, and so do booking and government pages that refuse a browser started for automation; a site may still refuse one step although its other pages open: "Access Denied", 403, an endless check, or a login that fails with the right password. If the computer could not get that browser, nod uses the installed Chrome, which more sites turn away (`nod status` shows which; `nod install` tries again).
+nod uses a browser of its own (Google's Chrome for Testing, fetched at install, nothing for the user to set up). Google's sign-in lets it in, but no site is promised: one may refuse a single step although its other pages open: "Access Denied", 403, an endless check, or a login that fails with the right password. If the computer could not get that browser, nod uses the installed Chrome, which more sites turn away (`nod status` shows which; `nod install` tries again).
 
 **First make sure it is a refusal.** A page that just does not move on is usually something else: the tab is behind another one, a notice or dark layer covers it, or the click missed. Look with `nod shot`, bring the tab to the front, try again. One lookup page did not open only because the tab was hidden. An "Access Denied", a 403, or the same failure twice with the tab in front counts as a refusal, also when it reads like a passing fault: one site answered a lookup with "Error Processing Application. Please Try Again." twice, and gave the result at once in an ordinary browser with the same values.
+
+**A site that refused a step once gets no second link for that step.** And before any link, check that the answer is not already in your notes or an earlier session, and that you cannot do the step yourself: a lookup whose values you all know needs no phone.
 
 So go to the step itself first, with `nod open` or `nod run` and look with `nod read` or `nod shot`. If it is refused, do not reload it over and over and do not try to disguise the browser. In this order:
 

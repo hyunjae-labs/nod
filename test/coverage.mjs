@@ -21,6 +21,9 @@ const P = {
   "/two": `<div id=a><label for=id>아이디</label><input id=id><button onclick="document.getElementById('a').innerHTML='<label for=pw>비밀번호</label><input id=pw type=password><button onclick=&quot;${OK.replace(/'/g, "\\'")}&quot;>로그인</button>'">다음</button></div>`,
   "/otp6": `<p>문자로 받은 번호</p><div id=b>${"<input maxlength=1 inputmode=numeric style='width:40px'>".repeat(6)}</div><script>const i=[...document.querySelectorAll('input')];i.forEach((e,n)=>e.oninput=()=>{if(e.value&&i[n+1])i[n+1].focus();const v=i.map(x=>x.value).join('');if(v.length===6){window.code=v;setTimeout(()=>{${OK}},400)}})</script>`,
   "/approve": `<form onsubmit="event.preventDefault();document.body.innerHTML='<h2>카카오톡 앱에서 로그인 요청을 승인해 주세요</h2><b>37</b>';setTimeout(()=>{${OK}},6000)"><label for=pw>비밀번호</label><input id=pw type=password><button>로그인</button></form>`,
+  "/screen": `<div class=captcha style="width:200px;height:60px">그림</div><button id=ok style="display:block;width:200px;height:60px" onclick="${OK.replace(/"/g, "&quot;")}">확인</button>`,
+  "/wide": `<div class=captcha style="width:940px;height:300px;background:#eee"><button id=ok style="margin-left:760px;width:150px;height:60px" onclick="${OK.replace(/"/g, "&quot;")}">확인</button></div>`,
+  "/notice": `<h1>Welcome to the lookup service</h1><p>Security notice: this is an official system for travelers. Read it, then go on to the form.</p><div class=captcha id=box style="width:200px;height:60px">check</div><button id=agree style="width:200px;height:60px" onclick="this.remove();document.getElementById('box').remove();setTimeout(()=>{document.body.innerHTML='<h1>Lookup</h1><form><label>Passport number <input name=num></label><button>Search</button></form>';document.querySelector('form').onsubmit=(e)=>{e.preventDefault();${OK.replace(/"/g, "&quot;")}}},6000)">Continue</button>`,
   "/tiles": `<h3>신호등이 있는 칸을 모두 고르세요</h3><div class=captcha id=g style="display:grid;grid-template-columns:repeat(3,90px);gap:4px">${[...Array(9)].map((_, n) => `<div class=t id=t${n} style="height:90px;background:hsl(${n * 40} 60% 70%)" onclick="this.classList.toggle('on')"></div>`).join("")}</div><button id=ok onclick="window.picked=[...document.querySelectorAll('.on')].map(e=>e.id).join();${OK}">확인</button>`,
   "/slide": `<p>밀어서 퍼즐을 맞추세요</p><div class=captcha style="position:relative;width:300px;height:50px;background:#eee"><div id=k style="position:absolute;left:0;top:0;width:50px;height:50px;background:#36f"></div></div><script>let d=null;const k=document.getElementById('k');k.onmousedown=e=>{d=e.clientX;window.steps=0};onmousemove=e=>{if(d!==null){k.style.left=Math.max(0,Math.min(250,e.clientX-d))+'px';window.steps++}};onmouseup=()=>{if(d===null)return;d=null;window.left=parseInt(k.style.left);if(Math.abs(window.left-180)<12){${OK}}else k.style.left=0}</script>`,
   "/keypad": `<label for=pw>비밀번호</label><input id=pw type=password readonly><div id=secure_keypad style="display:grid;grid-template-columns:repeat(4,70px);gap:6px;margin-top:20px"></div><button id=ok onclick="window.pin=document.getElementById('pw').value;${OK}">확인</button><script>const n=[..."0123456789"].sort(()=>Math.random()-.5);document.getElementById('secure_keypad').innerHTML=n.map(c=>'<canvas width=70 height=60 data-n='+c+'></canvas>').join('');document.querySelectorAll('canvas').forEach(c=>{const g=c.getContext('2d');g.font='28px sans-serif';g.fillText(c.dataset.n,26,40);c.onclick=()=>{document.getElementById('pw').value+=c.dataset.n}})</script>`,
@@ -40,7 +43,7 @@ const P = {
   "/no-camera": `<h1>셀카 촬영</h1><p>카메라 접근 권한을 허용해 주세요.</p>`,
 };
 let CROSS = "";
-const site = createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>시험</title><body style="margin:16px;font:16px sans-serif">${(P[q.url] || "").replace("CROSS", CROSS)}`); });
+const site = createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(`<!doctype html><meta charset=utf-8>${q.url === "/wide" ? "" : '<meta name=viewport content="width=device-width">'}<title>시험</title><body style="margin:16px;font:16px sans-serif">${(P[q.url] || "").replace("CROSS", CROSS)}`); });
 await new Promise((r) => site.listen(0, "0.0.0.0", r));
 const SITE = `http://127.0.0.1:${site.address().port}`;
 CROSS = `http://localhost:${site.address().port}`; // another site for the browser: its frame runs in its own process
@@ -131,6 +134,22 @@ await kind("휴대폰 앱 승인 기다리기", "/approve", async ({ p, card, go
   await need("안내", async () => (await p.textContent("#hint-text")).includes("앱에서 승인")); await sleep(2500);
   if (await p.isVisible("#s-done")) throw new Error("승인 전에 끝났다고 함");
   await done(12000);
+});
+await kind("화면 크기를 사이트에 사실대로 알림(창만 좁게)", "/screen", async ({ site, live, tap, done }) => {
+  const real = await site.evaluate(() => screen.width); await live(); await sleep(600);
+  const [w, sw] = await site.evaluate(() => [innerWidth, screen.width]);
+  if (sw !== real) throw new Error(`화면이 ${real}인데 ${sw}라고 알림`);
+  if (w > 500) throw new Error("창이 안 좁아짐 " + w);
+  await tap("#ok"); await done(); return `창 ${w}, 화면 ${sw}`;
+});
+await kind("휴대폰용이 아닌 넓은 사이트도 안 잘림", "/wide", async ({ site, live, tap, done }) => {
+  await live(); await need("넓게 안 바뀜", async () => (await site.evaluate(() => innerWidth)) === 980);
+  await tap("#ok"); await done();
+});
+await kind("처음부터 있던 Welcome 은 끝난 증거가 아님", "/notice", async ({ p, live, card, tap, go, done }) => {
+  await live(); await tap("#agree"); await sleep(5500);
+  if (await p.isVisible("#s-done")) throw new Error("동의만 했는데 끝났다고 함");
+  await card(); await p.fill("#card-fields input", "M1234"); await go(); await done();
 });
 await kind("보안문자: 그림 고르기", "/tiles", async ({ site, live, tap, done }) => {
   await live(); await tap("#t1"); await tap("#t5"); await tap("#ok");
