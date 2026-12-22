@@ -16,7 +16,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.4.1";
+export const VERSION = "2.4.2";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -470,16 +470,16 @@ async function size(s, t) {
   const v = s.view || VIEW;
   // Only the window gets narrow. The screen stays the size it really is: a Mac or Windows browser that claims a screen
   // as small as a phone contradicts itself, and a government site refused every lookup from it (2026-12-22).
-  s.screen ||= await t.eval("({ screenWidth: screen.width, screenHeight: screen.height })", 2000).catch(() => null);
-  const set = (width, height) => { s.real = { width, height }; return t.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false, ...s.screen }); };
+  s.screen ||= await t.eval("({ screenWidth: screen.width, screenHeight: screen.height })", 2000);
+  const set = (width, height) => { s.real = { width, height }; return t.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false, ...s.screen }, 3000); }; // short waits: a page that hangs is found by the next look
   await set(v.width, v.height);
-  await t.send("Emulation.setScrollbarsHidden", { hidden: true }).catch(() => {});
+  await t.send("Emulation.setScrollbarsHidden", { hidden: true }, 3000).catch(() => {});
   // A page not made for phones and too wide for the narrow window is shown whole, 980 wide, as a phone does.
-  const page = await t.eval("({ url: location.href.split('#')[0], ready: document.readyState === 'complete', wide: !document.querySelector('meta[name=viewport]') && document.documentElement.scrollWidth > innerWidth + 20 })", 2000).catch(() => null);
+  const page = await t.eval("({ url: location.href.split('#')[0], ready: document.readyState === 'complete', wide: !document.querySelector('meta[name=viewport]') && document.documentElement.scrollWidth > innerWidth + 20 })", 2000);
   s.fitFor = page?.ready ? page.url : null;
   if (page?.wide) await set(980, Math.round((v.height * 980) / v.width));
-  await t.send("Page.stopScreencast").catch(() => {});
-  await t.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: v.width * 2, maxHeight: v.height * 2 });
+  await t.send("Page.stopScreencast", {}, 3000).catch(() => {});
+  await t.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: v.width * 2, maxHeight: v.height * 2 }, 3000);
 }
 function setView(s, m) {
   const w = Math.round(Number(m.w)), h = Math.round(Number(m.h));

@@ -85,9 +85,13 @@ try {
   const port = readFileSync(join(DIR, "browser-profile", "DevToolsActivePort"), "utf8").split("\n")[0].trim();
   const pb = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const sitePage = pb.contexts()[0].pages().find((p) => p.url().startsWith(SITE));
-  sitePage.evaluate("setTimeout(() => { for (;;) {} }, 50)").catch(() => {});
+  // It hangs while nod is fitting the page to the phone (a wide page is measured again at every new address).
+  await sitePage.evaluate(() => { document.querySelector("meta[name=viewport]")?.remove(); document.body.insertAdjacentHTML("beforeend", "<div style='width:900px'>wide</div>"); history.pushState(0, "", "?wide"); });
+  await sitePage.waitForFunction(() => innerWidth === 980, null, { timeout: 15000 });
+  await sleep(600);
+  sitePage.evaluate(() => { addEventListener("resize", () => { for (;;) {} }); history.pushState(0, "", "?next"); }).catch(() => {});
   const t2 = Date.now();
-  const told = await phone.waitForFunction(() => /다시 불러오고 있어요/.test(document.body.innerText), null, { timeout: 20000 }).then(() => true, () => false);
+  const told = await phone.waitForFunction(() => /다시 불러오고 있어요/.test(document.body.innerText), null, { timeout: 12000 }).then(() => true, () => false);
   timings.stallNoticeMs = Date.now() - t2;
   check("멈춘 동안 휴대폰에 '다시 불러오고 있어요'가 보임", told, `${timings.stallNoticeMs} ms`);
   const moved = await phone.waitForFunction(() => /새로 열었어요/.test(document.body.innerText), null, { timeout: 40000 }).then(() => true, () => false);
