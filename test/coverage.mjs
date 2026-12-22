@@ -206,6 +206,8 @@ await kind("길게 누르기·스크롤", "/gesture", async ({ p, site, live, dr
   await live(); await sleep(300); const [x, y] = await spot("#h"); await p.mouse.move(x, y); await p.mouse.down(); await sleep(1300); await p.mouse.up();
   await need("길게 누르기", async () => (await site.evaluate(() => window.held)) > 400);
   for (let i = 0; i < 9 && (await site.evaluate(() => scrollY + innerHeight < document.body.scrollHeight - 5)); i++) { const b = await p.locator("#shot-img").boundingBox(); await p.mouse.move(b.x + 100, b.y + b.height - 20); await p.mouse.down(); for (let n = 1; n <= 10; n++) { await p.mouse.move(b.x + 100, b.y + b.height - 20 - n * 30); await sleep(33); } await p.mouse.up(); await sleep(250); }
+  // Chrome glides to the end of a scroll: a spot measured before it rests is gone when the tap arrives.
+  let y0 = -1; await need("스크롤이 안 멈춤", async () => { const y1 = await site.evaluate(() => scrollY), still = y1 === y0; y0 = y1; return still && y1 > 0; }); await sleep(300);
   await tap("#b"); await need("맨 아래 버튼", async () => (await site.evaluate(() => window.hit)) === 1);
 });
 await kind("두 손가락 확대 후 누르기", "/tiles", async ({ p, site, live, spot }) => {
