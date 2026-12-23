@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.7.2";
+export const VERSION = "2.7.3";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -765,6 +765,7 @@ async function upload(s, m) {
 }
 
 // ---- phone connections -----------------------------------------------------------------------------------------
+const kindOf = (ua = "") => (/iPhone|iPad|Android|Macintosh|Windows|Linux/.exec(ua)?.[0] || "?").replace("Macintosh", "Mac") + " " + (/KAKAOTALK|Telegram|Line|CriOS|EdgiOS|FxiOS|SamsungBrowser|Edg|Firefox|Chrome/i.exec(ua)?.[0] || (/Safari/.test(ua) ? "Safari" : "in an app"));
 const hash = (v) => createHash("sha256").update(String(v)).digest("base64url");
 let strangers = 0; // connections that have not proved a key yet
 
@@ -804,7 +805,8 @@ function onPhone(conn) {
       if (!s.opened) { s.opened = Date.now(); s.first = true; }
       s.last = Date.now();
       saveSessions();
-      log(`phone joined (${origin(s.site?.url)})`);
+      // Which kind of device, and four letters that tell whether it is the same one as before: enough to answer "who was that?".
+      log(`phone joined (${origin(s.site?.url)}) from ${conn.kind || "?"}, device ${d.slice(0, 4)}`);
       if (s.done) return push(s, { t: "done", kept: !!s.keep?.item });
       if (s.dialog) { s.joining = true; return push(s, s.dialog.ask); } // the page is stopped by its own question
       return sendState(s);
@@ -1069,7 +1071,7 @@ phoneServer.on("upgrade", (req, socket) => {
   socket.on("error", () => {});
   const from = req.headers.origin;
   if (pathOf(req) !== "/ws" || !goodHost(req.headers.host) || (from && from.replace(/^https?:\/\//, "") !== req.headers.host)) return socket.destroy();
-  acceptUpgrade(req, socket, onPhone);
+  acceptUpgrade(req, socket, (conn) => { conn.kind = kindOf(req.headers["user-agent"]); onPhone(conn); });
 });
 
 const apiServer = createServer((req, res) => {
