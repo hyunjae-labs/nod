@@ -1,6 +1,6 @@
 {
   "name": "nod",
-  "version": "2.7.0",
+  "version": "2.7.1",
   "description": "Claude gets stuck. You give the nod. A link on your phone for the one step only you can do (login, one-time code, CAPTCHA, payment window); then Claude carries on in the same page. macOS, Windows, Linux; no account.",
   "author": {
     "name": "hyunjae-labs",
