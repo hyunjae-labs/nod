@@ -46,7 +46,7 @@ h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margi
 @media (prefers-color-scheme:dark){.alert{background:#3a1d22;color:#ff8a99}}
 .hint{display:flex;gap:8px;align-items:flex-start;background:var(--hint);border:1px solid var(--hint-line);border-radius:12px;padding:10px 12px;font-size:.9375rem}
 .shot{border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
-.shot img{width:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
+.shot canvas{width:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
 #s-screen{gap:12px}
 body.kb #s-screen .hint,body.kb .two,body.kb #s-screen .site small{display:none}
 body.kb #s-screen .site{padding:6px 12px}
@@ -93,7 +93,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small>실제 화면을 보는 중</small></div></div>
   <p class="hint"><span aria-hidden="true">👆</span><span id="hint-text">화면에서 칸을 누르고 바로 쓰면 돼요.</span></p>
   <p class="alert" id="screen-alert" hidden></p>
-  <div class="shot" id="shot"><img id="shot-img" alt="컴퓨터의 화면"><div class="wait" id="shot-wait">화면을 불러오는 중</div></div>
+  <div class="shot" id="shot"><canvas id="shot-img" role="img" aria-label="컴퓨터의 화면" width="390" height="780"></canvas><div class="wait" id="shot-wait">화면을 불러오는 중</div></div>
   <div class="grow"></div>
   <div class="two"><button class="cta ghost" id="screen-done">다 했어요</button><button class="cta ghost" id="screen-cant">못 하겠어요</button></div>
 </section>
@@ -236,7 +236,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   if (!KO) {
     document.title = T(document.title);
     for (const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); w.nextNode();) { const n = w.currentNode, s = n.nodeValue.trim(); if (EN[s]) n.nodeValue = n.nodeValue.replace(s, () => EN[s]); }
-    for (const e of document.querySelectorAll("[alt]")) e.alt = T(e.alt);
+    for (const e of document.querySelectorAll("canvas[aria-label]")) e.setAttribute("aria-label", T(e.getAttribute("aria-label")));
   }
   const screens = ["s-connect", "s-card", "s-screen", "s-pick", "s-done", "s-lost", "s-end"];
   const show = (id) => { for (const s of screens) $(s).hidden = s !== id; window.scrollTo(0, 0); };
@@ -254,7 +254,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       connect: () => show("s-connect"),
       card: () => onMessage({ t: "state", step: "login", ...base, alert, fields: [{ fid: 0, label: KO ? "아이디 또는 이메일" : "Username or email", kind: "username", value: "user@example.com" }, { fid: 1, label: "비밀번호", kind: "password" }], keep: "off" }),
       otp: () => onMessage({ t: "state", step: "otp", ...base, alert, fields: [{ fid: 0, label: "인증번호", kind: "otp", max: 6 }] }),
-      screen: () => { onMessage({ t: "state", step: "screen", ...base, note: alert }); $("shot-wait").hidden = true; $("shot-img").src = "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="390" height="780"><rect width="390" height="780" fill="#fff"/><text x="24" y="60" font-size="22" font-family="sans-serif">' + (KO ? "보안 문자 입력" : "Security check") + '</text><rect x="24" y="90" width="342" height="110" rx="10" fill="#eef1f4"/><text x="80" y="165" font-size="46" font-family="Georgia">7 K 2 Q 9</text><rect x="24" y="222" width="342" height="52" rx="10" fill="#fff" stroke="#3182f6" stroke-width="2"/><rect x="24" y="292" width="342" height="52" rx="10" fill="#fee500"/></svg>'); },
+      screen: () => { onMessage({ t: "state", step: "screen", ...base, note: alert }); $("shot-wait").hidden = true; draw("data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="390" height="780"><rect width="390" height="780" fill="#fff"/><text x="24" y="60" font-size="22" font-family="sans-serif">' + (KO ? "보안 문자 입력" : "Security check") + '</text><rect x="24" y="90" width="342" height="110" rx="10" fill="#eef1f4"/><text x="80" y="165" font-size="46" font-family="Georgia">7 K 2 Q 9</text><rect x="24" y="222" width="342" height="52" rx="10" fill="#fff" stroke="#3182f6" stroke-width="2"/><rect x="24" y="292" width="342" height="52" rx="10" fill="#fee500"/></svg>')).catch(() => {}); },
       pick: () => { onMessage({ t: "state", step: "screen", ...base, fields: [] }); pick({ t: "pick", kind: "select", label: KO ? "카드사" : "Card", options: (KO ? ["카드사를 골라 주세요", "국민카드", "신한카드", "현대카드", "삼성카드"] : ["Choose a card", "Visa", "Mastercard", "Amex"]).map((text, i) => ({ i, text, on: i === 2 })) }); },
       file: () => { onMessage({ t: "state", step: "screen", ...base, fields: [] }); pick({ t: "file" }); },
       done: () => { setSite(base); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", host, KO ? "오후 7:29" : "7:29 PM"); show("s-done"); },
@@ -506,16 +506,20 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     fitTimer = setTimeout(() => { if (!live) return; const r = room(), k = r.w + "x" + r.h; $("shot").style.minHeight = r.h + "px"; if (k !== sentRoom && send({ op: "view", ...r })) sentRoom = k; if (document.body.classList.contains("kb")) scrollTo(0, 0); }, 120);
   }
   (vv || window).addEventListener("resize", fit);
-  let lastUrl = null;
-  // Shown before the next one is asked for.
+  // Shown before the next one is asked for. Drawn only when it is ready: Safari shows an empty picture for a moment
+  // when the address of an <img> changes, and the whole screen would flicker.
   async function frame(bytes) {
-    const u = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })), i = $("shot-img");
-    i.src = u;
-    try { await i.decode(); } catch {}
-    if (lastUrl) URL.revokeObjectURL(lastUrl);
-    lastUrl = u;
-    $("shot-wait").hidden = true;
+    const u = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+    try { await draw(u); $("shot-wait").hidden = true; } catch {} finally { URL.revokeObjectURL(u); }
   }
+  async function draw(u) {
+    const i = new Image(), c = $("shot-img");
+    i.src = u;
+    await i.decode();
+    if (c.width !== i.naturalWidth || c.height !== i.naturalHeight) { c.width = i.naturalWidth; c.height = i.naturalHeight; }
+    c.getContext("2d").drawImage(i, 0, 0);
+  }
+
   // Fingers on the picture. One finger still: a tap. One finger moving: drag or scroll (the computer decides by what
   // is under it). Holding: press and hold. Two fingers: zoom, here on the phone only.
   const img = $("shot-img"), fingers = new Map();

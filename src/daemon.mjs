@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.6.0";
+export const VERSION = "2.6.1";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -418,7 +418,7 @@ async function look(s) {
     return reopen(s);
   }
   if (s.live && st.ready && s.fitFor !== st.url.split("#")[0]) await size(s, s.cdp); // another page: its own width
-  if (s.live && Date.now() - s.lastFrame >= 4000) shotOnce(s).catch(() => {});
+  if (s.live && Date.now() - s.lastFrame >= 4000) film(s, s.cdp).catch(() => {});
   if (st.sig !== s.lastSig) { s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
   s.same++;
   const since = Date.now() - (s.actedAt || 0);
@@ -500,24 +500,31 @@ async function startLive(s) {
   s.live = true;
   s.lastFrame = Date.now();
   await size(s, t);
-  // Chrome only sends frames when something changes: ask once so the phone has a picture now.
-  shotOnce(s).catch(() => {});
 }
 
 // The page gets the size of the phone's free space, so the picture fits without scrolling our own page, and shrinks
 // when the keyboard opens (the field being typed into then stays visible).
-async function size(s, t) {
+const size = (s, t, push) => (s.sizing = (s.sizing || Promise.resolve()).catch(() => {}).then(() => s.live && resize(s, t, push))); // one after the other
+async function resize(s, t, push) {
   const v = s.view || VIEW;
   // Only the window gets narrow. The screen stays the size it really is: a Mac or Windows browser that claims a screen
   // as small as a phone contradicts itself, and a government site refused every lookup from it (2026-12-22).
   s.screen ||= await t.eval("({ screenWidth: screen.width, screenHeight: screen.height })", 2000);
   const set = (width, height) => { s.real = { width, height }; return t.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false, ...s.screen }, 3000); }; // short waits: a page that hangs is found by the next look
+  if (push) await set(v.width, v.height + 1);
   await set(v.width, v.height);
   await t.send("Emulation.setScrollbarsHidden", { hidden: true }, 3000).catch(() => {});
   // A page not made for phones and too wide for the narrow window is shown whole, 980 wide, as a phone does.
   const page = await t.eval("({ url: location.href.split('#')[0], ready: document.readyState === 'complete', wide: !document.querySelector('meta[name=viewport]') && document.documentElement.scrollWidth > innerWidth + 20 })", 2000);
   s.fitFor = page?.ready ? page.url : null;
   if (page?.wide) await set(980, Math.round((v.height * 980) / v.width));
+  await film(s, t);
+}
+// Chrome only sends a picture when something changes, and one at the start. Never a screenshot in between: taking one
+// changes the window's size and sharpness for a moment, which flickers on the phone and can leave a wrong size behind.
+async function film(s, t) {
+  const v = s.view || VIEW;
+  s.lastFrame = Date.now();
   await t.send("Page.stopScreencast", {}, 3000).catch(() => {});
   await t.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: v.width * 2, maxHeight: v.height * 2 }, 3000);
 }
@@ -536,6 +543,7 @@ async function stopLive(s) {
   if (s.phone) s.phone.placesKey = null;
   if (!s.live || !s.cdp || s.cdp.closed) { s.live = false; return; }
   s.live = false;
+  await s.sizing?.catch(() => {}); // or it would set its size after this
   await s.cdp.send("Page.stopScreencast", {}, 3000).catch(() => {});
   await s.cdp.send("Emulation.clearDeviceMetricsOverride", {}, 3000).catch(() => {});
   await s.cdp.send("Emulation.setScrollbarsHidden", { hidden: false }, 3000).catch(() => {});
@@ -545,14 +553,24 @@ async function onFrame(s, f) {
   s.cdp?.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
   if (!s.live) return;
   s.lastFrame = Date.now();
+  if (misfit(s, f)) return;
   pushFrame(s, f.data);
 }
-
-async function shotOnce(s) {
-  const t = await tabOf(s);
-  s.lastFrame = Date.now();
-  const r = await t.send("Page.captureScreenshot", { format: "jpeg", quality: 55 }, 4000);
-  if (s.live) pushFrame(s, r.data);
+function jpegSize(data) {
+  const b = Buffer.from(data.slice(0, 8000), "base64");
+  for (let i = 2; i + 9 < b.length && b[i] === 0xff; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
+  return null;
+}
+// After two changes of size in a row Chrome sometimes goes on filming at the old size, although the page has the new
+// one: the picture is then too small and taps land beside their target. Such a picture is not shown; a small push to the
+// size brings the film along. After three tries it is shown as it is.
+function misfit(s, { metadata: m, data }) {
+  const p = m?.deviceWidth && s.real && jpegSize(data);
+  const ok = !p || (Math.abs(m.deviceWidth - s.real.width) < 2 && Math.abs(m.deviceHeight - s.real.height) < 2 && Math.abs((p.w / p.h) * (s.real.height / s.real.width) - 1) < 0.02);
+  if (ok) { clearTimeout(s.nudge); s.nudge = null; s.nudges = 0; return false; }
+  if ((s.nudges || 0) >= 3) return false;
+  s.nudge ||= setTimeout(() => { s.nudge = null; s.nudges = (s.nudges || 0) + 1; if (s.live && s.cdp && !s.cdp.closed) size(s, s.cdp, true).catch(() => {}); }, 250);
+  return true;
 }
 
 // ---- what the phone can ask ------------------------------------------------------------------------------------

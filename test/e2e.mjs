@@ -96,8 +96,14 @@ try {
   await phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 });
   timings.cardToScreenMs = Date.now() - t2;
   check("휴대폰에 실제 화면이 옴", true, `${timings.cardToScreenMs} ms`);
-  const ratio = await phone.$eval("#shot-img", (i) => { const r = i.getBoundingClientRect(); return { natural: i.naturalWidth / i.naturalHeight, shown: r.width / r.height }; });
+  const ratio = await phone.$eval("#shot-img", (i) => { const r = i.getBoundingClientRect(); return { natural: i.width / i.height, shown: r.width / r.height }; });
   check("휴대폰 화면 사진의 가로세로 비율이 그대로", Math.abs(ratio.natural - ratio.shown) < 0.01, `원본 ${ratio.natural.toFixed(3)} / 보이는 ${ratio.shown.toFixed(3)}`);
+
+  // A still page for longer than the four seconds after which nod asks for a new picture: same size, never an empty one.
+  await phone.evaluate(() => { const c = document.getElementById("shot-img"), g = c.getContext("2d"), d = g.drawImage; window.sizes = []; g.drawImage = function (...a) { d.apply(this, a); window.sizes.push(c.width + "x" + c.height); }; });
+  await sleep(5500);
+  const sizes = await phone.evaluate(() => window.sizes);
+  check("가만히 있는 화면이 깜빡이지 않음(그림 크기가 그대로)", sizes.length > 0 && new Set(sizes).size === 1, `${sizes.length}장 ${[...new Set(sizes)]}`);
 
   // where is the CAPTCHA input on the real page (390x780 while live)? tap that spot on the phone's picture
   const port = readFileSync(join(DIR, "browser-profile", "DevToolsActivePort"), "utf8").split("\n")[0].trim(); // the test looks inside; agents are refused while the user works

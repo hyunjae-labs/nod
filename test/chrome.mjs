@@ -104,7 +104,7 @@ try {
   await phone.waitForSelector("#s-screen:not([hidden])", { timeout: 15000 });
   check("휴대폰에 원래 크롬의 화면이 옴", await phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 }).then(() => true, () => false));
   await sleep(1000);
-  const box = await phone.locator("#shot-img").boundingBox(), size = await phone.$eval("#shot-img", (i) => [360, (360 * i.naturalHeight) / i.naturalWidth]) // the page is 360 wide while it is shown;
+  const box = await phone.locator("#shot-img").boundingBox(), size = await phone.$eval("#shot-img", (i) => [360, (360 * i.height) / i.width]) // the page is 360 wide while it is shown;
   await phone.mouse.click(box.x + (120 / size[0]) * box.width, box.y + (220 / size[1]) * box.height);
   check("화면 속 칸을 누르면 키보드가 준비됨", await phone.waitForFunction(() => document.activeElement?.id === "typer", null, { timeout: 8000 }).then(() => true, () => false), JSON.stringify([box, size]));
   if (bad) await phone.screenshot({ path: join(tmpdir(), "nod-chrome-fail.png") });

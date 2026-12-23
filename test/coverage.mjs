@@ -223,7 +223,7 @@ await kind("두 손가락 확대 후 누르기", "/tiles", async ({ p, site, liv
 });
 await kind("QR 화면 보여 주기", "/qr", async ({ p, live, done }) => {
   await live();
-  const dark = await p.evaluate(() => { const i = document.getElementById("shot-img"), c = document.createElement("canvas"); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext("2d"); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let j = 0; j < d.length; j += 4) if (d[j] < 60) n++; return n; });
+  const dark = await p.evaluate(() => { const i = document.getElementById("shot-img"), c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d"); g.drawImage(i, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let j = 0; j < d.length; j += 4) if (d[j] < 60) n++; return n; });
   if (dark < 5000) throw new Error("그림이 비어 있음"); await p.click("#screen-done"); await done();
 });
 await kind("휴대폰의 사진·파일 올리기", "/file", async ({ p, site, live, tap }) => {

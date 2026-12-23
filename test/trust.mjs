@@ -221,7 +221,7 @@ if (process.env.PHONE_ENGINE !== "webkit") {
     await p.close();
     const q = await (await slow.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage(); await q.goto(link, { timeout: 60000 });
     if (!(await until(async () => (await vis(q, "s-screen")) && !(await vis(q, "shot-wait")), 30000))) return "화면이 안 뜸";
-    await q.evaluate(() => { window.pics = 0; new MutationObserver(() => window.pics++).observe(document.getElementById("shot-img"), { attributes: true, attributeFilter: ["src"] }); });
+    await q.evaluate(() => { window.pics = 0; const P = CanvasRenderingContext2D.prototype, d = P.drawImage; P.drawImage = function (...a) { if (this.canvas.id === "shot-img") window.pics++; return d.apply(this, a); }; });
     await sleep(8000); const pics = await q.evaluate(() => window.pics);
     const t0 = Date.now(); await page.evaluate(() => { document.body.innerHTML = "<select><option>1</select><div style='position:fixed;inset:0;background:#000'></div>"; });
     const black = () => q.evaluate(() => { const i = document.getElementById("shot-img"), g = Object.assign(document.createElement("canvas"), { width: 4, height: 4 }).getContext("2d"); g.drawImage(i, 0, 0, 4, 4); return g.getImageData(2, 2, 1, 1).data[1] < 20; });
