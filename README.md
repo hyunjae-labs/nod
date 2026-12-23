@@ -2,7 +2,7 @@
 
 **Claude gets stuck. You give the nod.**
 
-When an AI agent working in a browser needs a person (a login, a one-time code, a CAPTCHA, a payment window), it sends the user a link. The user opens it on their phone, does that one step, and the agent carries on in the same tab. Works on macOS, Windows and Linux, without admin rights, accounts or open ports. It is the last resort, not a shortcut: whatever the agent knows or was allowed to do, it does itself, and only what exists with the user alone goes to the phone.
+When an AI agent working in a browser needs a person (a login, a one-time code, a CAPTCHA, a payment window), it sends the user a link. The user opens it on their phone, does that one step, and the agent carries on in the same tab. Works on macOS and Linux (Windows: being checked), without admin rights, accounts or open ports. It is the last resort, not a shortcut: whatever the agent knows or was allowed to do, it does itself, and only what exists with the user alone goes to the phone.
 
 ## Install
 

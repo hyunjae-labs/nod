@@ -1,7 +1,7 @@
 // The user's own Chrome (--chrome): a tab that was open and signed in before nod came is handed to the phone, nod's own
 // browser keeps working beside it, and the user's other tabs and logins stay out of reach.
 // The "user's Chrome" is Chrome for Testing with a profile of its own; E2E_REAL_CHROME=1 takes the installed Chrome
-// (it needs a screen), E2E_HEADED=1 shows the windows.
+// (it needs a screen), E2E_HEADED=1 shows the windows. E2E_USERS_BROWSER=<path> puts the extension into that browser (Edge).
 import { chromium, devices } from "playwright-core";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -49,10 +49,18 @@ const EXT = join(DIR, "chrome-extension");
 async function usersChrome(name, ...urls) {
   const base = [`--user-data-dir=${join(DIR, name)}`, "--no-first-run", "--no-default-browser-check", ...(process.platform === "darwin" ? ["--use-mock-keychain"] : ["--password-store=basic"]), ...(process.platform === "linux" ? ["--no-sandbox"] : [])];
   if (!REAL) {
-    const p = spawn(cft, [...base, ...(process.env.E2E_HEADED ? [] : ["--headless=new"]), "--remote-debugging-port=0", `--load-extension=${EXT}`, "about:blank"], { stdio: "ignore" });
+    const other = process.env.E2E_USERS_BROWSER, headless = process.env.E2E_HEADED ? [] : ["--headless=new"];
+    // Installed browsers no longer take --load-extension, so there it goes in through the debugging pipe.
+    const p = other ? spawn(other, [...base, ...headless, "--remote-debugging-port=0", "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "about:blank"], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] })
+      : spawn(cft, [...base, ...headless, "--remote-debugging-port=0", `--load-extension=${EXT}`, "about:blank"], { stdio: "ignore" });
     // Without a window it takes one address only: the rest are opened the way a person would, as tabs of their own.
     const at = join(DIR, name, "DevToolsActivePort");
     await until(() => existsSync(at) && readFileSync(at, "utf8").includes("\n"));
+    if (other) {
+      const loaded = new Promise((r) => { let o = ""; p.stdio[4].on("data", (d) => { o += d; if (o.includes("\0")) r(o); }); setTimeout(() => r("no answer"), 15000); });
+      p.stdio[3].write(JSON.stringify({ id: 1, method: "Extensions.loadUnpacked", params: { path: EXT } }) + "\0");
+      console.log("extension in", other.split(/[\\/]/).pop(), (await loaded).replace(/\0/g, "").slice(0, 200));
+    }
     for (const u of urls) await fetch(`http://127.0.0.1:${readFileSync(at, "utf8").split("\n")[0]}/json/new?${encodeURIComponent(u)}`, { method: "PUT" });
     return p;
   }

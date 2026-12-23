@@ -72,6 +72,9 @@ jobs:
       - name: only Edge
         if: always() && runner.os == 'Windows'
         run: NOD_BROWSER="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" node test/e2e.mjs
+      - name: the extension in the user's Edge
+        if: always() && runner.os == 'Windows'
+        run: E2E_USERS_BROWSER="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" node test/chrome.mjs
       - name: no browser on the computer
         if: always()
         run: node test/firststart.mjs && for i in 1 2 3; do E2E_NO_SYSTEM_BROWSER=1 node test/e2e.mjs || exit 1; done
