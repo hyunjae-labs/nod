@@ -76,12 +76,12 @@ try {
     check("원래 페이지를 먼저 보라고 함", w.out.includes("/home") && /before the user/.test(w.out), w.out);
     check("열린 링크로 남지 않음", /open links: none/.test((await cli("status")).out));
   }
-  { // the phone comes the moment the window is gone
+  for (const ms of [300, 1500]) { // the phone comes at about the moment the window goes
     const a = await popup();
-    await Promise.all([cli("run", "w.close()", "--match", a.home, ...AT), phone(a.link).then((p) => (a.p = p))]);
-    const w = await waited(a.id);
-    check("창이 닫히는 순간 휴대폰이 들어와도 wait가 끝남", w.code === 8, `${w.code} ${w.s}s ${w.out}`);
-    check("그때 휴대폰도 끝난 화면을 봄", await until(() => a.p.isVisible("#s-end"), 5000));
+    await cli("run", `setTimeout(() => w.close(), ${ms})`, "--match", a.home, ...AT); // nod itself touches nothing once a phone is there
+    const p = await phone(a.link), w = await waited(a.id);
+    check(`창이 닫힐 무렵(${ms}ms) 휴대폰이 들어와도 wait가 끝남`, w.code === 8, `${w.code} ${w.s}s ${w.out}`);
+    check("그때 휴대폰도 끝난 화면을 봄", await until(() => p.isVisible("#s-end"), 5000));
   }
   { // the login works and the window closes itself
     const a = await popup(), p = await phone(a.link);

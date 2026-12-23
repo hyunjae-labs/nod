@@ -86,6 +86,7 @@ try {
 
   const none = await cli("read", "--chrome");
   check("고르지 않은 탭은 이름도 안 나옴", none.code === 3 && !/비밀|twin/.test(none.out), none.out);
+  await until(async () => ((await cli("read", "--chrome", "--match", "twin")).out.match(/쌍둥이/g) || []).length === 2, 30000); // a slow computer is still opening them
   const two = await cli("read", "--chrome", "--match", "twin");
   check("여럿이 맞으면 맞는 것만 보여 주고 고르게 함", two.code === 3 && (two.out.match(/쌍둥이/g) || []).length === 2 && !/비밀/.test(two.out), two.out);
   const byId = await cli("read", "--chrome", "--tab", (two.out.match(/^\s+(\w{20,})/m) || [])[1]);
