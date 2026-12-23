@@ -47,7 +47,7 @@ h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margi
 .note{font-size:.875rem;color:var(--sub);text-align:center;overflow-wrap:anywhere}
 .alert{background:#fdecee;color:#c0213a;border-radius:12px;padding:10px 12px;font-size:.9375rem;overflow-wrap:anywhere}
 @media (prefers-color-scheme:dark){.alert{background:#3a1d22;color:#ff8a99}}
-.hint{display:flex;gap:8px;align-items:flex-start;background:var(--hint);border:1px solid var(--hint-line);border-radius:12px;padding:10px 12px;font-size:.9375rem}
+.hint[hidden]{display:none!important}.hint{display:flex;gap:8px;align-items:flex-start;background:var(--hint);border:1px solid var(--hint-line);border-radius:12px;padding:10px 12px;font-size:.9375rem}
 .shot{border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
 .shot canvas{width:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
 #s-screen{gap:12px}
@@ -83,7 +83,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
 <section class="screen" id="s-card" hidden>
   <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small class="title"></small></div></div>
   <h1 id="card-h"></h1>
-  <p class="lead" id="card-why"></p>
   <p class="alert" id="card-alert" hidden></p>
   <div class="fields" id="card-fields"></div>
   <label class="keep" id="card-keep" hidden><input type="checkbox" id="keep"><span>다음부터 자동으로 로그인<small>비밀번호를 컴퓨터에 암호화해 저장해요</small></span></label>
@@ -94,7 +93,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
 
 <section class="screen" id="s-screen" hidden>
   <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small>실제 화면을 보는 중</small></div></div>
-  <p class="hint"><span aria-hidden="true">👆</span><span id="hint-text">화면에서 칸을 누르고 바로 쓰면 돼요.</span></p>
+  <p class="hint" id="hint" hidden><span aria-hidden="true">👆</span><span id="hint-text"></span></p>
   <div class="bar"><button id="screen-back" hidden>← 이전 페이지</button><button id="screen-card" hidden>입력창으로 하기</button></div>
   <p class="alert" id="screen-alert" hidden></p>
   <div class="shot" id="shot"><canvas id="shot-img" role="img" aria-label="컴퓨터의 화면" width="390" height="780"></canvas><div class="wait" id="shot-wait">화면을 불러오는 중</div></div>
@@ -153,7 +152,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "← 이전 페이지": "← Back",
     "입력창으로 하기": "Simple form",
     "실제 화면을 보는 중": "Live view of the page",
-    "화면에서 칸을 누르고 바로 쓰면 돼요.": "Tap a field on the page and type.",
     "컴퓨터의 화면": "The page on your computer",
     "화면을 불러오는 중": "Loading the page",
     "다 했어요": "I'm done",
@@ -237,7 +235,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   };
   const T = (s, ...a) => (KO ? s : EN[s] ?? s)?.replace(/\{(\d)\}/g, (x, i) => a[i] ?? x);
   // Written by the agent in the user's language: "Claude가 예약을 확인하려고 해요", "Claude wants to check ...", or a whole sentence.
-  const whyLine = (w) => !w ? "" : /^Claude/i.test(w) ? w : (/[가-힣]/.test(w) ? "Claude가 " : "Claude ") + w;
+  const hint = (text) => { $("hint-text").textContent = text ? T(text) : ""; $("hint").hidden = !text; fit(); }; // only when there is something to say
   document.documentElement.lang = KO ? "ko" : "en";
   if (!KO) {
     document.title = T(document.title);
@@ -255,7 +253,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     const q = new URLSearchParams(location.search);
     const host = q.get("host") || "accounts.example.com";
     const alert = q.get("alert") || "";
-    const base = { host, title: KO ? "예시 계정" : "Example account", why: KO ? "예약을 확인하려고 해요." : "wants to check your reservation." };
+    const base = { host, title: KO ? "예시 계정" : "Example account" };
     const S = {
       connect: () => show("s-connect"),
       card: () => onMessage({ t: "state", step: "login", ...base, alert, fields: [{ fid: 0, label: KO ? "아이디 또는 이메일" : "Username or email", kind: "username", value: "user@example.com" }, { fid: 1, label: "비밀번호", kind: "password" }], keep: "off" }),
@@ -374,8 +372,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     const otp = m.step === "otp";
     const fields = otp ? m.fields.filter((f) => f.kind === "otp") : m.fields;
     $("card-h").textContent = otp ? T("받은 인증번호를 넣어 주세요") : m.step === "login" || only(m) ? T("{0} 로그인이 필요해요", siteName(m)) : T("이 칸을 채워 주세요");
-    $("card-why").textContent = whyLine(m.why);
-    $("card-why").hidden = !m.why;
     const say = [m.moved && T("주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.", m.moved), T(m.note || m.alert)].filter(Boolean).join(" ");
     $("card-alert").hidden = !say;
     $("card-alert").textContent = say;
@@ -490,7 +486,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     $("screen-done").hidden = !!no;
     $("screen-back").hidden = !m.back; $("screen-card").hidden = !m.card;
     if (no) { $("screen-alert").textContent = no; $("screen-alert").hidden = false; }
-    $("hint-text").textContent = m.approve ? T("휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.") : T("화면에서 칸을 누르고 바로 쓰면 돼요.");
+    hint(m.approve && "휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.");
     if (!live) { $("shot-wait").hidden = false; $("shot-wait").textContent = T("화면을 불러오는 중"); }
     live = true;
     if ($("s-pick").hidden) show("s-screen");
@@ -681,7 +677,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (m.t === "pick" || m.t === "file") return pick(m);
     if (m.t === "sent") return;
     if (m.t === "focus") { if (!live || (m.i && m.i !== taps)) return; // the answer to an earlier tap must not close the keyboard of this one
-      if (!m.field) typer.blur(); else if (document.activeElement !== typer) $("hint-text").textContent = T("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
+      if (!m.field) typer.blur(); else if (document.activeElement !== typer) hint("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
     if (m.t === "busy") { if (live && m.text) { $("screen-alert").textContent = T(m.text); $("screen-alert").hidden = false; } return; }
     if (m.t === "ask") {
       setTimeout(() => { const a = m.prompt ? prompt(m.text, m.value) : confirm(m.text); send({ op: "dialog", ok: m.prompt ? a !== null : a, text: m.prompt ? a : undefined }); }, 50);

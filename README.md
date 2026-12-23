@@ -35,10 +35,10 @@ nod has its own small password store, so nobody needs Bitwarden, 1Password or th
 ## For agents
 
 ```
-nod ask --why "예약을 확인하려고 해요" --open https://example.com/login
+nod ask --open https://example.com/login
 ```
 
-Prints a link, then waits. Send the link to the user right away (run the command in the background, or use `--no-wait` and then the printed `nod wait <id>`; both take `--timeout <seconds>`, 7500 if left out, which covers the longest a link can live; give a shorter one if your shell stops long commands). `--why` is shown to the user after "Claude가"; write it in the user's language, as the end of that sentence.
+Prints a link, then waits. Send the link to the user right away (run the command in the background, or use `--no-wait` and then the printed `nod wait <id>`; both take `--timeout <seconds>`, 7500 if left out, which covers the longest a link can live; give a shorter one if your shell stops long commands). The phone page names only the site: say what the step is for in the message that carries the link.
 
 | Exit code | Meaning | Next |
 |---|---|---|

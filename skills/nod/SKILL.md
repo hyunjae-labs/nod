@@ -46,10 +46,10 @@ It ends with "installed and running". Anything else it prints says the one thing
 Only after section 0. First open the step yourself and look: some sites refuse nod's browser (section 5), and then the link would only show the user an error.
 
 ```
-~/.nod/bin/nod ask --why "예약을 확인하려고 해요" --open <address of the login page> --no-wait
+~/.nod/bin/nod ask --open <address of the login page> --no-wait
 ```
 
-`--why` is shown on the phone after "Claude": the end of that sentence, in the user's language (Korean "예약을 확인하려고 해요", English "wants to check your reservation"; in any other language write the whole sentence, starting with "Claude"). The rest of the page is Korean on a Korean phone and English on any other. Use the address of the page that needs the login, not the site's front page. For a page already open in nod's browser use `--match <part of its address or title>` instead of `--open`.
+The phone page is Korean on a Korean phone and English on any other, and names only the site: what the step is for goes into your message. Use the address of the page that needs the login, not the site's front page. For a page already open in nod's browser use `--match <part of its address or title>` instead of `--open`.
 
 **Send the link to the user at once, as the last thing in your message**, whole, with everything after `#`, on its own line. Say what they will do there and that it can be opened for 60 minutes, on one phone.
 

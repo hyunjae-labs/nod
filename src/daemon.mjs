@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.6.2";
+export const VERSION = "2.6.3";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -294,7 +294,7 @@ async function show(s, st, extra = {}) {
   s.hostShown = st.host;
   if (st.step === "screen") await startLive(s); else await stopLive(s);
   view.back = !!(await earlier(s)) && !!s.live;
-  await push(s, { t: "state", ...view, moved, alert: s.said || st.alert, why: s.why, ...extra });
+  await push(s, { t: "state", ...view, moved, alert: s.said || st.alert, ...extra });
   s.said = "";
   if (s.live) await places(s);
 }

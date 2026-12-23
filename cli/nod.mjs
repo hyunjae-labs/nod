@@ -2,7 +2,7 @@
 // nod: the user finishes a login, a one-time code or a CAPTCHA on their phone, in the browser the agent uses.
 //
 // For agents, one line:
-//   nod ask --why "예약을 확인하려고 해요" [--match example | --tab <id> | --open <url>]
+//   nod ask [--match example | --tab <id> | --open <url>]
 //     checks everything is ready, prints the link to give the user, waits until the user is done (exit 0),
 //     the link ended unused (exit 2), something is not ready (exit 3, with the reason) or --timeout passed (exit 4).
 // Setup and upkeep:
@@ -232,7 +232,7 @@ Then run nod chrome again.`);
     return console.log(r.data.all ? "all saved logins are deleted" : r.data.n ? `deleted ${r.data.n} saved login(s). The browser may still be signed in there.` : "no saved login for that site (see: nod saved)");
   }
   if (cmd === "cancel") { await call("/api/cancel", { method: "POST", body: { id: args[1] } }); return console.log("cancelled"); }
-  console.log("usage: nod ask --why <text> [--match <text> | --tab <id> | --open <url>] [--chrome | --aside | --ego] [--no-saved] [--no-wait] [--json] | saved | forget <site|--all> | wait <id> [--timeout seconds] [--json] | cancel <id> | read | shot <file> | run <javascript> | close | at-computer <url> | install | uninstall [--purge] | status | update | browser | open <url> | chrome (the user's own Chrome: then add --chrome to ask, open, read, shot, run, close, browser; --aside and --ego do the same for Aside and ego lite, nothing to set up)");
+  console.log("usage: nod ask [--match <text> | --tab <id> | --open <url>] [--chrome | --aside | --ego] [--no-saved] [--no-wait] [--json] | saved | forget <site|--all> | wait <id> [--timeout seconds] [--json] | cancel <id> | read | shot <file> | run <javascript> | close | at-computer <url> | install | uninstall [--purge] | status | update | browser | open <url> | chrome (the user's own Chrome: then add --chrome to ask, open, read, shot, run, close, browser; --aside and --ego do the same for Aside and ego lite, nothing to set up)");
   process.exit(1);
 }
 
