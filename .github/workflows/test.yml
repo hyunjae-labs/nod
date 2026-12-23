@@ -3,8 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       os:
-        description: JSON list of runners
-        default: '["ubuntu-latest","windows-latest","macos-latest"]'
+        description: JSON list of runners (macos-latest too when needed; it costs the most)
+        default: '["ubuntu-latest","windows-latest"]'
       tunnel:
         description: also open real Cloudflare tunnels (two per system; keep rare)
         type: boolean

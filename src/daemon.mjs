@@ -12,11 +12,12 @@ import { acceptUpgrade } from "./ws.mjs";
 import { K, newKey } from "./keys.mjs";
 import { Browser, UsersChrome, writeExtension } from "./browser.mjs";
 import { Bridge } from "./bridge.mjs";
+import { OTHERS, OtherBrowser, toolOf } from "./others.mjs";
 import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.5.0";
+export const VERSION = "2.6.0";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -50,13 +51,13 @@ function writePrivate(path, text) {
 const SESSIONS_FILE = join(DIR, "sessions.json");
 const sessions = new Map(); // id -> session
 function saveSessions() {
-  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, chrome, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }) => ({ key, id, tab, chrome, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }));
+  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, at, profile, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }) => ({ key, id, tab, at, profile, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }));
   writePrivate(SESSIONS_FILE, JSON.stringify(out));
 }
 async function loadSessions() {
   try {
     for (const s of JSON.parse(readFileSync(SESSIONS_FILE, "utf8"))) {
-      const one = { ...s, k: await K.derive(s.key), done: false, waiters: [] };
+      const one = { ...s, at: s.at || (s.chrome ? "chrome" : undefined), k: await K.derive(s.key), done: false, waiters: [] };
       if (alive(one)) sessions.set(s.id, one);
     }
   } catch {}
@@ -87,11 +88,23 @@ async function wayToChrome() {
   writeExtension(CHROME_EXT, b);
   return (chrome = new UsersChrome(DIR, { bridge: b }));
 }
+// Aside and ego lite (--aside, --ego), reached through the tools they bring along. Started when first asked for.
+const others = {};
 const browserOf = (s) => {
-  if (!s.chrome) return browser;
-  if (!chrome) throw new Error("NO_CHROME");
+  if (!s.at) return browser;
+  if (OTHERS[s.at]) return (others[s.at] ||= new OtherBrowser(DIR, s.at, { name: process.env.NOD_NAME || "nod", log }));
+  if (s.at !== "chrome" || !chrome) throw new Error("NO_CHROME");
   return chrome;
 };
+// Let go of when long unused. In Aside that closes the tabs nod opened, so it waits longer there.
+setInterval(() => {
+  for (const [k, b] of Object.entries(others)) if (b.connected && Date.now() - b.usedAt > (k === "aside" ? 6 : 1) * 3600000 && ![...sessions.values()].some((s) => s.at === k && alive(s))) b.stop();
+}, 5 * 60000).unref();
+// What to answer when the tab could not be had: { code, body }.
+const why = (e, b) => { if (!/^(BAD_URL|WHICH_TAB|NO_\w+)\b/.test(e.message)) log("browser: " + e.message.slice(0, 200)); return said(e, b); };
+const said = (e, b) => e.message === "NO_OTHER" ? { error: "no-other", at: e.kind, why: e.why }
+  : /^NO_PROFILE /.test(e.message) ? { error: "no-profile", profiles: e.message.slice(11) }
+  : { error: { NO_BROWSER: "no-browser", BAD_URL: "bad-url", WHICH_TAB: "which-tab", NO_CHROME: "no-chrome" }[e.message] || "browser", at: b?.at, tabs: e.tabs };
 const vault = new Vault(DIR);
 let tunnel = null;
 const control = { token: randomBytes(24).toString("base64url"), port: 0, pid: process.pid, version: VERSION };
@@ -102,11 +115,11 @@ const isWeb = (u) => { try { return /^https?:$/.test(new URL(u).protocol); } cat
 const origin = (u) => { try { return new URL(u).origin; } catch { return "?"; } };
 
 // Only web pages can be handed to a phone: never file://, chrome:// (settings, saved passwords) or the like.
-async function pickTab({ tab, match, open, chrome: users }) {
-  const browser = browserOf({ chrome: users });
-  if (open) { if (!isWeb(open)) throw new Error("BAD_URL"); return browser.open(open); }
+async function pickTab({ tab, match, open, at: users, profile }) {
+  const browser = browserOf({ at: users });
+  if (open) { if (!isWeb(open)) throw new Error("BAD_URL"); return browser.open(open, false, profile); }
   const tabs = (await browser.tabs()).filter((t) => isWeb(t.url));
-  // In the user's Chrome nod knows only the tabs it works in: the extension looks for the one that is meant.
+  // In a browser of the user nod knows only the tabs it works in: the other side looks for the one that is meant.
   if (users && (tab || match) && !tabs.some((t) => t.id === tab)) {
     const fit = await browser.adopt(tab ? { id: tab } : { match: String(match) });
     if (fit.length > 1) throw Object.assign(new Error("WHICH_TAB"), { tabs: fit });
@@ -184,6 +197,8 @@ function onDialog(s, cdp, d) {
     if (text) { s.said = text; push(s, { t: "notice", text }).catch(() => {}); }
     return;
   }
+  // Aside says yes to a site's question by itself, at once: the person at least gets to know what was asked.
+  if (d.answered) return void push(s, { t: "notice", text: "사이트가 물었어요: “{0}” 브라우저가 ‘확인’으로 넘어갔어요.", with: [text] }).catch(() => {});
   if (d.type === "beforeunload") return void cdp.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
   s.dialog = { cdp, ask: { t: "ask", text, prompt: d.type === "prompt", value: String(d.defaultPrompt || "").slice(0, 300) }, timer: setTimeout(() => answer(s, false), DIALOG) };
   push(s, s.dialog.ask).catch(() => {});
@@ -468,7 +483,7 @@ async function reopen(s) {
   // Close the stuck tab first: a new tab on the same site could otherwise land in the same hung renderer.
   await fetch(`http://127.0.0.1:${browserOf(s).port}/json/close/${s.tab}`).catch(() => {});
   await sleep(500);
-  s.tab = (await browserOf(s).open(url, true)).id;
+  s.tab = (await browserOf(s).open(url, true, s.profile)).id;
   saveSessions();
   s.forcedScreen = false;
   s.acted = false;
@@ -662,7 +677,8 @@ async function handle(s, m) {
       await sleep(120);
       if (s.dialog) return;
       places(s).catch(() => {});
-      return push(s, { t: "focus", ...(await h.t.eval(FOCUSED_JS, 3000, h.frameId).catch(() => ({ field: false }))) });
+      if (h.info.kind === "frame" && s.at === "ego") return push(s, { t: "focus", i: m.i, ...(await h.t.send("Nod.fieldInFrame", { frameId: await h.t.frameOf(h.frameId) }, 3000).catch(() => ({ field: false }))) });
+      return push(s, { t: "focus", i: m.i, ...(await h.t.eval(FOCUSED_JS, 3000, h.frameId).catch(() => ({ field: false }))) });
     }
     case "pick":
       if (s.picked) { acted(s); await s.picked.t.eval(PICK_JS(m.value), 3000, s.picked.frameId); }
@@ -906,11 +922,13 @@ async function api(req, res, url) {
   if (!authed(req)) return json(res, 403, { error: "forbidden" });
   if (url.pathname !== "/api/status") usedAt = Date.now();
   if (url.pathname === "/api/status") {
+    if (url.searchParams.has("quick")) return json(res, 200, { version: VERSION, pid: process.pid }); // only: is nod there?
     return json(res, 200, {
       version: VERSION, pid: process.pid, tunnel: tunnel ? { ready: tunnel.ready, url: tunnel.ready ? tunnel.url : null, protocol: tunnel.protocol, problem: tunnel.ready ? null : tunnel.lastError || null } : "off",
       // Starting it, or fetching it the first time, can take a while: said, not waited for.
       browser: await Promise.race([browser.version().then((v) => v.Browser).catch((e) => "error: " + e.message), sleep(2500).then(() => "starting")]),
       chrome: chrome ? ((await chrome.bridge.answers()) ? "connected" : "not connected") : null,
+      others: Object.keys(OTHERS).filter((k) => toolOf(k)).map((k) => ({ at: k, name: OTHERS[k].name, connected: !!others[k]?.connected })),
       sessions: [...sessions.values()].filter(alive).map((s) => ({ id: s.id, host: s.site?.host, opened: !!s.opened, phone: !!s.phone?.open })),
     });
   }
@@ -933,7 +951,7 @@ async function api(req, res, url) {
     return json(res, 200, { dir: CHROME_EXT, connected: await c.start().then(() => true, () => false) });
   }
   if (url.pathname === "/api/cdp") {
-    const browser = browserOf({ chrome: url.searchParams.has("chrome") });
+    const browser = browserOf({ at: url.searchParams.get("at") });
     await browser.start();
     return json(res, 200, { port: browser.port, ws: (await browser.version()).webSocketDebuggerUrl });
   }
@@ -941,8 +959,13 @@ async function api(req, res, url) {
   if (url.pathname === "/api/page" && req.method === "POST") {
     const b = await body(req);
     let tab;
-    try { tab = await pickTab({ match: b.match, tab: b.tab, chrome: b.chrome }); } catch (e) { return json(res, 503, { error: { WHICH_TAB: "which-tab", NO_CHROME: "no-chrome" }[e.message] || "browser", tabs: e.tabs }); }
-    if (!tab) return json(res, 404, { error: b.chrome ? "no-tab-chrome" : "no-tab" });
+    try { tab = await pickTab({ match: b.match, tab: b.tab, at: b.at }); } catch (e) { return json(res, 503, why(e, b)); }
+    if (!tab) return json(res, 404, { error: "no-tab", at: b.at });
+    if (b.what === "close") {
+      const r = await fetch(`http://127.0.0.1:${browserOf(b).port}/json/close/${tab.id}`);
+      if (!r.ok) return json(res, 503, { error: "cannot-close" });
+      return json(res, 200, { tab });
+    }
     const t = await browserOf(b).attach(tab.id);
     try {
       // A tab behind another one is not drawn, and some sites then never finish opening the next page.
@@ -966,23 +989,23 @@ async function api(req, res, url) {
   if (url.pathname === "/api/open" && req.method === "POST") {
     const b = await body(req);
     if (!isWeb(b.url)) return json(res, 400, { error: "bad-url" });
-    const browser = browserOf(b);
-    const tab = await browser.open(b.url);
+    let browser, tab;
+    try { browser = browserOf(b); tab = await browser.open(b.url, false, b.profile); } catch (e) { return json(res, 503, why(e, b)); }
     await fetch(`http://127.0.0.1:${browser.port}/json/activate/${tab.id}`).catch(() => {});
     return json(res, 200, tab);
   }
   if (url.pathname === "/api/ask" && req.method === "POST") {
     const b = await body(req);
     let tab;
-    try { tab = await pickTab(b); } catch (e) { return json(res, 503, { error: { NO_BROWSER: "no-browser", BAD_URL: "bad-url", WHICH_TAB: "which-tab", NO_CHROME: "no-chrome" }[e.message] || "browser", tabs: e.tabs }); }
-    if (!tab) return json(res, 404, { error: b.chrome ? "no-tab-chrome" : "no-tab" });
+    try { tab = await pickTab(b); } catch (e) { return json(res, 503, why(e, b)); }
+    if (!tab) return json(res, 404, { error: "no-tab", at: b.at });
     const browser = browserOf(b);
     // First with the login the user chose to keep; a link only for what is left. One at a time per tab.
     await signing.get(tab.id);
     let mine = null, got = "";
     const handed = () => [...sessions.values()].find((x) => alive(x) && (x.tab === tab.id || x.back?.includes(tab.id)));
     if (!b.noSaved && vault.any && !handed()) {
-      mine = { tab: tab.id, chrome: b.chrome || undefined, seen: [], waiters: [], done: false, site: { url: tab.url } };
+      mine = { tab: tab.id, at: b.at || undefined, profile: b.profile, seen: [], waiters: [], done: false, site: { url: tab.url } };
       const job = signIn(mine).catch((e) => (log("sign-in failed: " + e.message), ""));
       signing.set(tab.id, job);
       got = await job.finally(() => signing.delete(tab.id));
@@ -1005,7 +1028,7 @@ async function api(req, res, url) {
     const seen = (await browser.targets().catch(() => [])).filter((x) => x.openerId === tab.id).map((x) => x.targetId); // windows opened earlier are not the login's
     const key = newKey();
     const k = await K.derive(key);
-    const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, chrome: b.chrome || undefined, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, site: { url: tab.url }, auto: got === "rest" });
+    const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, at: b.at || undefined, profile: b.profile, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, site: { url: tab.url }, auto: got === "rest" });
     sessions.set(s.id, s);
     const base = s.base = base0;
     saveSessions();

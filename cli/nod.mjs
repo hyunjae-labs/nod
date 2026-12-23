@@ -34,6 +34,8 @@ const args = process.argv.slice(2);
 const cmd = args[0];
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
 const has = (n) => args.includes(n);
+const AT = { chrome: "the user's Chrome", aside: "Aside", ego: "ego lite" }; // browsers of the user, each with a flag of its name
+const at = Object.keys(AT).find((k) => has("--" + k));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function control() {
@@ -51,7 +53,7 @@ async function call(path, { method = "GET", body, timeout = 20000 } = {}) {
 }
 
 async function running() {
-  try { return (await call("/api/status", { timeout: 4000 })).code === 200; } catch { return false; }
+  try { return (await call("/api/status?quick", { timeout: 4000 })).code === 200; } catch { return false; }
 }
 
 // fs.cpSync of Node 22 loses files on Windows when the path has Korean letters in it.
@@ -87,8 +89,8 @@ const SAY = {
   "browser": process.platform === "linux" ? "The browser could not be started. Install Google Chrome or Chromium with this computer's package manager, then try again (some Linux systems do not let a downloaded browser run its sandbox)." : "The browser could not be started. Run: nod status",
   "vault-locked": "The saved logins cannot be read (the key in this computer's key store is not available). Links still work. To start over: nod forget --all",
   "no-tab": "That page is not open in the nod browser. Open it there first (nod open <url>), or pass --open <url>.",
-  "no-tab-chrome": "No tab in the user's Chrome fits. Open the page there with nod open <url> --chrome, or pass --open <url>. Only the Chrome profile that has the nod extension is seen.",
   "no-chrome": "The user's Chrome does not answer: it is closed, or it does not have the nod extension yet. Open Chrome on this computer, wait half a minute and try again. For the first setup: nod chrome",
+  "cannot-close": "That tab could not be closed from here. Aside lets a tab be closed only by the tool that opened it.",
   "tunnel-rate-limited": "Cloudflare is limiting how often this computer may open a new phone connection. It retries by itself; try again in about 10 minutes.",
   "no-tunnel": "The phone connection is not up yet (no internet, or the network blocks it). Try again in a minute; nod status shows why.",
 };
@@ -106,7 +108,7 @@ async function main() {
       catch (e) { console.log("Could not get cloudflared (" + e.message + "). Check the internet connection, then run nod install again."); process.exit(3); }
     }
     copyApp();
-    const keep = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^NOD_(HEADLESS|NO_TUNNEL|PORT|BROWSER|CFT|IGNORE_SYSTEM_BROWSER|NO_SANDBOX|PLAIN_STORE|CLOUDFLARED)$/.test(k)));
+    const keep = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^NOD_(HEADLESS|NO_TUNNEL|PORT|BROWSER|CFT|IGNORE_SYSTEM_BROWSER|NO_SANDBOX|PLAIN_STORE|CLOUDFLARED|ASIDE|EGO)$/.test(k)));
     writeFileSync(join(DIR, "config.json"), JSON.stringify(keep), { mode: 0o600 });
     const how = service.install({ node: NODE, daemon: join(APP, "src", "daemon.mjs"), dir: DIR });
     for (let i = 0; i < 40 && !(await running()); i++) await sleep(500);
@@ -146,19 +148,21 @@ async function main() {
     console.log(`phone connection: ${s.tunnel === "off" ? "local only (no tunnel)" : s.tunnel.ready ? "ready" : "not ready (" + s.tunnel.protocol + ")"}`);
     console.log(`browser: ${s.browser}`);
     if (s.chrome) console.log(`the user's Chrome: ${s.chrome}`);
+    if (s.others?.length) console.log(`also on this computer: ${s.others.map((o) => `${o.name} (--${o.at}${o.connected ? ", connected" : ""})`).join(", ")}`);
     console.log(`open links: ${s.sessions.length ? s.sessions.map((x) => `${x.host || "?"}${x.phone ? " (phone connected)" : x.opened ? "" : " (not opened yet)"}`).join(", ") : "none"}`);
     return;
   }
   if (cmd === "browser") {
-    const r = await call("/api/cdp" + (has("--chrome") ? "?chrome" : ""));
+    if (at === "aside" || at === "ego") { console.log(`${AT[at]} has a tool of its own for that: use it, or nod open, read, shot, run and close with --${at}.`); process.exit(1); }
+    const r = await call("/api/cdp" + (at ? "?at=" + at : ""));
     if (r.code !== 200) return fail(r.data);
     console.log(r.data.ws);
     console.error(`Drive this browser so logins done on the phone are yours, e.g. Playwright: chromium.connectOverCDP("http://127.0.0.1:${r.data.port}")`);
     return;
   }
   if (cmd === "open") {
-    const r = await call("/api/open", { method: "POST", body: { url: args.slice(1).find((a) => !a.startsWith("--")), chrome: has("--chrome") } });
-    if (r.code !== 200) { console.log(SAY[r.data.error] || "not ready: " + r.data.error); process.exit(3); }
+    const r = await call("/api/open", { method: "POST", timeout: 90000, body: { url: args.slice(1).find((a, i, l) => !a.startsWith("--") && l[i - 1] !== "--profile"), at, profile: opt("--profile") } });
+    if (r.code !== 200) return fail(r.data);
     console.log(`${r.data.id}  ${r.data.url}`);
     return;
   }
@@ -176,7 +180,7 @@ Then run nod chrome again.`);
   }
   if (cmd === "ask") {
     if (!(await running())) { console.log(SAY.NOT_RUNNING); process.exit(3); }
-    const r = await call("/api/ask", { method: "POST", timeout: 150000, body: { chrome: has("--chrome"), noSaved: has("--no-saved"), why: opt("--why") || "", match: opt("--match"), tab: opt("--tab"), open: opt("--open") } });
+    const r = await call("/api/ask", { method: "POST", timeout: 150000, body: { at, profile: opt("--profile"), noSaved: has("--no-saved"), why: opt("--why") || "", match: opt("--match"), tab: opt("--tab"), open: opt("--open") } });
     if (r.code !== 200) return fail(r.data);
     if (r.data.status === "done") {
       if (has("--json")) return console.log(JSON.stringify(r.data));
@@ -196,12 +200,13 @@ Then run nod chrome again.`);
     return wait(id);
   }
   if (cmd === "wait" && args[1] && !args.includes("--help")) return wait(args[1]);
-  if (cmd === "read" || cmd === "shot" || cmd === "run") {
+  if (cmd === "read" || cmd === "shot" || cmd === "run" || cmd === "close") {
     if (!(await running())) return fail({ error: "NOT_RUNNING" });
     const free = args.slice(1).filter((a, i, l) => !a.startsWith("--") && !/^--(match|tab)$/.test(l[i - 1] || ""))[0];
-    if (cmd !== "read" && !free) { console.log(`usage: nod ${cmd} ${cmd === "shot" ? "<file.jpg>" : "<javascript>"} [--match <text> | --tab <id>]`); process.exit(1); }
-    const r = await call("/api/page", { method: "POST", timeout: 40000, body: { chrome: has("--chrome"), what: cmd, js: free, match: opt("--match"), tab: opt("--tab") } });
+    if (/^(shot|run)$/.test(cmd) && !free) { console.log(`usage: nod ${cmd} ${cmd === "shot" ? "<file.jpg>" : "<javascript>"} [--match <text> | --tab <id>]`); process.exit(1); }
+    const r = await call("/api/page", { method: "POST", timeout: 90000, body: { at, what: cmd, js: free, match: opt("--match"), tab: opt("--tab") } });
     if (r.code !== 200) return fail(r.data);
+    if (cmd === "close") return console.log("closed " + r.data.tab.url.split(/[?#]/)[0]);
     if (cmd === "shot") { writeFileSync(free, Buffer.from(r.data.jpeg, "base64")); return console.log("saved " + free); }
     if (r.data.failed) { console.log("the page answered with an error: " + r.data.failed); process.exit(1); }
     if (cmd === "run") return console.log(typeof r.data.value === "string" ? r.data.value : JSON.stringify(r.data.value));
@@ -227,14 +232,18 @@ Then run nod chrome again.`);
     return console.log(r.data.all ? "all saved logins are deleted" : r.data.n ? `deleted ${r.data.n} saved login(s). The browser may still be signed in there.` : "no saved login for that site (see: nod saved)");
   }
   if (cmd === "cancel") { await call("/api/cancel", { method: "POST", body: { id: args[1] } }); return console.log("cancelled"); }
-  console.log("usage: nod ask --why <text> [--match <text> | --tab <id> | --open <url>] [--chrome] [--no-saved] [--no-wait] [--json] | saved | forget <site|--all> | wait <id> [--timeout seconds] [--json] | cancel <id> | read | shot <file> | run <javascript> | at-computer <url> | install | uninstall [--purge] | status | update | browser | open <url> | chrome (the user's own Chrome: then add --chrome to ask, open, read, shot, run, browser)");
+  console.log("usage: nod ask --why <text> [--match <text> | --tab <id> | --open <url>] [--chrome | --aside | --ego] [--no-saved] [--no-wait] [--json] | saved | forget <site|--all> | wait <id> [--timeout seconds] [--json] | cancel <id> | read | shot <file> | run <javascript> | close | at-computer <url> | install | uninstall [--purge] | status | update | browser | open <url> | chrome (the user's own Chrome: then add --chrome to ask, open, read, shot, run, close, browser; --aside and --ego do the same for Aside and ego lite, nothing to set up)");
   process.exit(1);
 }
 
 function fail(d) {
   if (has("--json")) console.log(JSON.stringify({ status: "not-ready", ...d }));
   else {
-    console.log(SAY[d.error] || "not ready: " + d.error);
+    const b = AT[d.at];
+    console.log(d.error === "no-tab" && b ? `No tab in ${b} fits. Open the page there with nod open <url> --${d.at}, or pass --open <url>.${{ chrome: " Only the Chrome profile that has the nod extension is seen.", ego: " Only tabs of a task are seen, not the user's own." }[d.at] || ""}`
+      : d.error === "no-other" ? `${b} cannot be reached: ${d.why}. ${d.why === "not installed" ? "Its command-line tool is not on this computer." : `Open ${b} on this computer, check that its own tool works, then try again.`} Until then use nod's own browser (without --${d.at}).`
+      : d.error === "no-profile" ? `No such profile in ego lite. It has: ${d.profiles}`
+      : SAY[d.error] || "not ready: " + d.error);
     for (const t of d.tabs || []) console.log(`  ${t.id}  ${t.title.slice(0, 60)}  ${t.url.split(/[?#]/)[0]}`);
   }
   process.exit(3);

@@ -208,6 +208,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "(빈 칸)": "(blank)",
     "시간을 골라 주세요": "Choose a time",
     "날짜를 골라 주세요": "Choose a date",
+    "사이트가 물었어요: “{0}” 브라우저가 ‘확인’으로 넘어갔어요.": "The site asked: “{0}” The browser answered OK.",
     "파일이 너무 커요. 50MB보다 작은 파일을 골라 주세요.": "That file is too big. Choose one under 50 MB.",
     "보내는 중에 연결이 끊겼어요. 다시 골라 주세요.": "The connection dropped while sending. Choose the file again.",
     "보내고 있어요 {0}%": "Sending {0}%",
@@ -575,10 +576,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     // a picture or a button must not make the keyboard jump up.
     const { x, y } = tapAt, p = places.find(([l, t, r, b]) => x >= l - .01 && x <= r + .01 && y >= t - .01 && y <= b + .01);
     if (p) { typer.inputMode = p[5] ? "numeric" : "text"; resetTyper(); typer.focus({ preventScroll: true }); } else typer.blur();
-    send({ op: "tap", ...tapAt });
+    send({ op: "tap", i: ++taps, ...tapAt });
     tapAt = null;
   });
 
+  let taps = 0;
   // Typing on the picture. The hidden box really holds the text, so every keyboard (Korean on iPhone rewrites the last
   // syllable as it goes, Android replaces whole words) works its own way; what changed is sent. One invisible
   // character stays in front, so Backspace works on a box that was already filled on the site.
@@ -667,13 +669,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (m.t === "final") { stop = true; $("done-undo").hidden = true; return; }
     if (m.t === "pick" || m.t === "file") return pick(m);
     if (m.t === "sent") return;
-    if (m.t === "focus") { if (!live) return; if (!m.field) typer.blur(); else if (document.activeElement !== typer) $("hint-text").textContent = T("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
+    if (m.t === "focus") { if (!live || (m.i && m.i !== taps)) return; // the answer to an earlier tap must not close the keyboard of this one
+      if (!m.field) typer.blur(); else if (document.activeElement !== typer) $("hint-text").textContent = T("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
     if (m.t === "busy") { if (live && m.text) { $("screen-alert").textContent = T(m.text); $("screen-alert").hidden = false; } return; }
     if (m.t === "ask") {
       setTimeout(() => { const a = m.prompt ? prompt(m.text, m.value) : confirm(m.text); send({ op: "dialog", ok: m.prompt ? a !== null : a, text: m.prompt ? a : undefined }); }, 50);
       return;
     }
-    if (m.t === "notice") { const a = live ? $("screen-alert") : $("card-alert"); a.textContent = T(m.text); a.hidden = false; return; }
+    if (m.t === "notice") { const a = live ? $("screen-alert") : $("card-alert"); a.textContent = T(m.text, ...(m.with || [])); a.hidden = false; return; }
     if (m.t === "end") return m.why === "other-phone" ? end("이미 다른 곳에서 쓰고 있는 링크예요", "처음 연 앱이나 휴대폰에서 이어서 해 주세요.") : end("이 링크는 끝났어요", NEW);
     if (m.t === "done") { finished = true; live = false; $("done-undo").hidden = false; typer.blur(); $("s-done").querySelector(".lead").innerHTML = ["Claude가 이어서 할게요.", "이 창은 닫아도 돼요.", m.kept && "다음부터 이 사이트는 자동으로 로그인해요."].filter(Boolean).map((x) => T(x)).join("<br>"); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", current?.host || m.host || "", new Date().toLocaleTimeString(KO ? "ko-KR" : [], { hour: "numeric", minute: "2-digit" })); return show("s-done"); }
     if (m.t === "error") {

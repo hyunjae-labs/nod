@@ -2,10 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { findBrowser, plainStore } from "../src/browser.mjs";
 import { cftPlatform, cftExe, unzip } from "../src/fetchbrowser.mjs";
+import { OtherBrowser, toolOf } from "../src/others.mjs";
 import { releaseAsset, pidIs } from "../src/tunnel.mjs";
 
 test("finds the browser that is there: only Edge, only Chrome, none", () => {
@@ -107,4 +108,26 @@ test("every sentence the phone can show has its English", () => {
   assert.ok(said.length > 60);
   assert.deepEqual(said.filter((s) => !EN[s]), []);
   for (const [ko, en] of Object.entries(EN)) { assert.ok(!/[가-힣]/.test(en), en); assert.deepEqual(en.match(/\{\d\}/g), ko.match(/\{\d\}/g), ko); }
+});
+
+test("another browser's tool: only with nod's key and never from a web page; whole-browser commands stay out", { skip: process.platform === "win32" && "needs a script that can be run by its name" }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "nod-other-")), tool = join(dir, "ego-browser");
+  // Stands in for ego lite: keeps the script and says hello the way it would.
+  writeFileSync(tool, `#!/usr/bin/env node
+let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", async () => {
+  const at = s.match(/http:\\/\\/127\\.0\\.0\\.1:\\d+\\/[\\w-]+/)[0], post = (u, o, h = {}) => fetch(u, { method: "POST", body: JSON.stringify(o), headers: h }).then((r) => r.status);
+  const codes = [await post(at + "/in", {}, { origin: "https://evil.example" }), await post(at.replace(/[^/]+$/, "guess") + "/in", {})];
+  await post(at + "/out", [{ hello: {} }]);
+  for (;;) { const { bye, list } = await (await fetch(at + "/in", { method: "POST", body: "{}" })).json(); if (list.length) await post(at + "/out", list.map((c) => ({ n: c.n, result: { codes, op: c.op } }))); if (bye) process.exit(); }
+});`);
+  chmodSync(tool, 0o755);
+  process.env.NOD_EGO = tool;
+  assert.equal(toolOf("ego"), tool);
+  assert.equal(toolOf("ego", { NOD_EGO: join(dir, "missing") }), null);
+  const b = new OtherBrowser(dir, "ego", { name: "test" });
+  try {
+    await b.start();
+    assert.deepEqual(await b.bridge.ask("list"), { codes: [403, 403], op: "list" });
+    await assert.rejects(b.bridge.ask("cmd", { target: "x", method: "Network.getAllCookies", params: {} }), /NOT_IN_USERS_CHROME/);
+  } finally { b.stop(); b.bridge.stop?.(); delete process.env.NOD_EGO; rmSync(dir, { recursive: true, force: true }); }
 });

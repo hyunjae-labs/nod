@@ -192,19 +192,19 @@ export class Browser extends EventEmitter {
   // Right after its start a browser can lose the first page for good (seen on Windows: the site is never even asked;
   // the next tab works). So in the first minute each opened page is checked, and opened again when nothing came.
   // "sure": after a stuck tab, whose process can take a moment to go and would take the new tab with it.
-  async newTab(url) {
+  async newTab(url, profile) { // profile: only ego lite has a choice
     const r = await fetch(`http://127.0.0.1:${this.port}/json/new?${encodeURIComponent(url)}`, { method: "PUT", signal: AbortSignal.timeout(20000) });
     if (!r.ok) throw new Error("NO_NEW_TAB");
     return r.json();
   }
-  async open(url, sure = false) {
+  async open(url, sure = false, profile) {
     if (this.bridge) await this.bridge.answers(true); // it may have been closed a moment ago
     await this.start();
     for (let n = 0; ; n++) {
-      const t = await this.newTab(url).catch(async (e) => { // closed just now: start it again, once
+      const t = await this.newTab(url, profile).catch(async (e) => { // closed just now: start it again, once
         if (!this.bridge || (await this.bridge.answers(true))) throw e;
         await this.start();
-        return this.newTab(url);
+        return this.newTab(url, profile);
       });
       const tab = { id: t.id, title: t.title, url: t.url };
       if (n >= 3 || (!sure && Date.now() - (this.startedAt || 0) > 60000) || (await this.arrived(t.id, 3000 + n * 3000))) return tab;
