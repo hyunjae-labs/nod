@@ -2,11 +2,35 @@
 
 **Claude gets stuck. You give the nod.**
 
-When an AI agent working in a browser needs a person (a login, a one-time code, a CAPTCHA, a payment window), it sends the user a link. The user opens it on their phone, does that one step, and the agent carries on in the same tab. Works on macOS, Windows and Linux, without admin rights, accounts or open ports. It is the last resort, not a shortcut: whatever the agent knows or was allowed to do, it does itself, and only what exists with the user alone goes to the phone.
+You are out, Claude is working in a browser on your computer, and the site asks for a login, a one-time code or a CAPTCHA. With nod, Claude sends you a link. You open it on your phone, do that one step, and Claude carries on in the same tab.
+
+[한국어 README](README.ko.md)
+
+![Four phone screens: signing in, entering a one-time code, solving a CAPTCHA on the live page, and the finished screen](docs/hero-en.png)
+
+## What you get
+
+- **Nothing to install on the phone.** The link opens in its browser, in English or Korean, whichever the phone uses.
+- **Simple boxes for simple steps.** A login or a code is a small form. For anything else (a CAPTCHA, a security keypad, a payment window) you see the real page, zoom with two fingers and tap.
+- **It ends by itself.** nod notices that the login went through and Claude goes on; you close the page.
+- **Passwords stay out of the chat.** What you type is encrypted on the phone and goes straight into the page's box.
+- **Sign in once.** Tick "Sign in automatically next time" and the next login on that site needs no link.
+- **Your browser or its own.** nod has a browser of its own, and also works in Chrome, Edge, Aside and ego lite with the logins they already have.
+- **The last resort, not a shortcut.** What Claude knows or was allowed to do, it does itself. Only what exists with you alone goes to the phone.
+
+Works on macOS, Windows and Linux, without admin rights, accounts or open ports. Free, MIT licence.
 
 ## Install
 
-With Claude Code, tell Claude: "Install https://github.com/hyunjae-labs/nod and give me a login link." That works from the phone too (Remote Control). **If you are the Claude who was asked, do both steps:**
+Tell Claude Code:
+
+> Install https://github.com/hyunjae-labs/nod and give me a login link.
+
+That is all; it works from the phone too (Remote Control). Afterwards just give Claude its work: it uses nod by itself when only you can do the next step.
+
+### What the agent does
+
+**If you are the Claude who was asked, do both steps:**
 
 1. The plugin, so that every later session knows when to use nod:
    `claude plugin marketplace add hyunjae-labs/nod && claude plugin install nod@nod`
@@ -23,9 +47,17 @@ Nothing has to be clicked at the computer: no admin rights, no permission or fir
 
 It runs on the user's own computer. In a cloud session (Claude Code on the web) it says so and stops.
 
+## What the user can do from the phone
+
+Tested by `test/coverage.mjs`: login on one or two pages, one-time codes (also split into boxes), waiting for approval in an app, picture and slider CAPTCHAs, shuffled security keypads, pop-up logins and payment windows, fields inside frames, alert/confirm, lists, dates, checkboxes, Korean typing, long press, scroll, zoom, seeing a QR code, sending photos and files. CAPTCHAs are always solved by the user.
+
+The payment tests use practice pages; a real purchase has not been tried yet. Windows and Linux are tested on GitHub's machines with a simulated phone.
+
+Not possible from the phone; it says so and points to another way (another login the site offers, or `nod at-computer`): passkeys and fingerprints of the computer, security programs and certificates installed on the computer, sites that refuse logins in a driven browser, a site that wants a camera. nod does not disguise itself to such sites.
+
 ## Saved logins
 
-nod has its own small password store, so nobody needs Bitwarden, 1Password or the like. On the login card the user can tick **"다음부터 자동으로 로그인"** (off at first). Once that login has gone through, it is saved, and the next `nod ask` for that site signs in by itself, without a link. Only what needs a person (a code, a CAPTCHA, an approval) still goes to the phone.
+nod has its own small password store, so nobody needs Bitwarden, 1Password or the like. On the login card the user can tick **"Sign in automatically next time"** (off at first). Once that login has gone through, it is saved, and the next `nod ask` for that site signs in by itself, without a link. Only what needs a person (a code, a CAPTCHA, an approval) still goes to the phone.
 
 - Used only on the exact same address (scheme, host, port), over HTTPS, in a form with one password box. Not on look-alike addresses, sign-up or change-password pages.
 - If the site refuses it, it is tried once and then left alone until the user types a new one, so an account does not get locked.
@@ -46,7 +78,7 @@ Prints a link, then waits. Send the link to the user right away (run the command
 | 2 | The link ended without the user finishing | Ask again if still needed |
 | 3 | Not ready; the reason and what to do are printed | Do that |
 | 4 | `--timeout` passed; the link is still open | `nod wait <id>` |
-| 5 | The user pressed "못 하겠어요" | Ask them what they saw |
+| 5 | The user pressed "I can't do this" | Ask them what they saw |
 | 6 | The step is not possible from a phone; the reason and other ways are printed | One of those ways |
 | 7 | The connection got a new address | Give the user the new link that is printed, then `nod wait <id>` |
 
@@ -63,12 +95,6 @@ Without a browser tool: `nod read` prints a page's text, `nod shot <file.jpg>` t
 **In your own Chrome.** `nod chrome` prints how to add the nod extension to the Chrome you use every day (once, on the computer: `chrome://extensions`, Developer mode, Load unpacked). Microsoft Edge works the same way, at `edge://extensions`. After that `--chrome` on `ask`, `open`, `read`, `shot`, `run`, `close` and `browser` works there, with the logins it already has. nod can see and use only tabs it opened itself and tabs the agent named with `--match`; it cannot list your other tabs or read the browser's cookies. If the extension is in several Chrome profiles, the first one that connects is used. To take it out, remove it at `chrome://extensions`.
 
 Other commands: `nod saved`, `forget <site|--all>`, `nod status`, `cancel <id>`, `open <url>`, `update`, `uninstall` (`--purge` also deletes the browser profile with its logins).
-
-## What the user can do from the phone
-
-Tested by `test/coverage.mjs`: login on one or two pages, one-time codes (also split into boxes), waiting for approval in an app, picture and slider CAPTCHAs, shuffled security keypads, pop-up logins and payment windows, fields inside frames, alert/confirm, lists, dates, checkboxes, Korean typing, long press, scroll, zoom, seeing a QR code, sending photos and files. CAPTCHAs are always solved by the user.
-
-Not possible from the phone; it says so and points to another way (another login the site offers, or `nod at-computer`): passkeys and fingerprints of the computer, security programs and certificates installed on the computer, sites that refuse logins in a driven browser, a site that wants a camera. nod does not disguise itself to such sites.
 
 ## What is trusted
 
