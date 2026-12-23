@@ -20,6 +20,10 @@ You are out, Claude is working in a browser on your computer, and the site asks 
 
 Works on macOS, Windows and Linux, without admin rights, accounts or open ports. Free, MIT licence.
 
+## How it works
+
+![Claude gets stuck at a login and sends a link; you do that one step on the phone; it carries on in the same tab](docs/how-en.png)
+
 ## Install
 
 Tell Claude Code:
