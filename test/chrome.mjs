@@ -61,7 +61,14 @@ async function usersChrome(name, ...urls) {
       p.stdio[3].write(JSON.stringify({ id: 1, method: "Extensions.loadUnpacked", params: { path: EXT } }) + "\0");
       console.log("extension in", other.split(/[\\/]/).pop(), (await loaded).replace(/\0/g, "").slice(0, 200));
     }
-    for (const u of urls) await fetch(`http://127.0.0.1:${readFileSync(at, "utf8").split("\n")[0]}/json/new?${encodeURIComponent(u)}`, { method: "PUT" });
+    // Right after its start a browser on Windows can lose pages for good (nod itself opens such a page again).
+    const dev = (path, o) => fetch(`http://127.0.0.1:${readFileSync(at, "utf8").split("\n")[0]}/json/${path}`, o);
+    for (const u of urls) for (let i = 0; i < 6; i++) {
+      const { id } = await (await dev("new?" + encodeURIComponent(u), { method: "PUT" })).json();
+      if (await until(async () => /[가-힣]/.test((await (await dev("list")).json()).find((t) => t.id === id)?.title || ""), 5000)) break;
+      console.log("page lost at the start, opened again:", new URL(u).pathname);
+      await dev("close/" + id);
+    }
     return p;
   }
   const p = spawn(findBrowser(), [...base, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", ...urls], { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
