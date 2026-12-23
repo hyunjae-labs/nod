@@ -25,7 +25,7 @@ const got = {};
 const site = createServer((q, r) => {
   const u = new URL(q.url, "http://x"), member = /member=1/.test(q.headers.cookie || ""), v = u.searchParams.get("v");
   const at = (top, more = "") => `style="position:absolute;left:20px;top:${top}px;width:200px;height:36px;${more}"`;
-  const html = (title, body) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(`<!doctype html><meta name=viewport content="width=device-width"><title>${title}</title><body style="margin:20px;font:18px sans-serif"><p id=who>${member ? "회원님" : "손님"}</p>${body}`); };
+  const html = (title, body) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(`<!doctype html><meta name=viewport content="width=device-width"><title>${title}</title><body style="margin:20px;font:18px sans-serif"><p id=who>${member ? "회원님" : "손님"}</p>${body}<script>fetch("/size?v="+innerWidth+"x"+innerHeight)</script>`); };
   if (u.pathname === "/start") { r.writeHead(302, { "set-cookie": "member=1; Path=/", location: "/code" }); return r.end(); }
   if (u.pathname === "/code") return html("인증번호", `<form action=/all><label for=c>인증번호</label><input id=c name=v autocomplete=one-time-code inputmode=numeric><button>확인</button></form>`);
   if (u.pathname === "/all") { got.code = v; got.member = member; return html("여러 가지", `<input type=file id=f ${at(60)} onchange="fetch('/file?v='+encodeURIComponent([...this.files].map((x)=>x.name+x.size+x.type).join()))">
@@ -40,6 +40,7 @@ const site = createServer((q, r) => {
   if (u.pathname === "/signin" && q.method === "POST") { let b = ""; q.on("data", (d) => (b += d)); return q.on("end", () => { got.signin = (got.signin || 0) + (/id=kim&pw=pass-1/.test(b) ? 1 : 100); r.writeHead(302, { location: "/home" }); r.end(); }); }
   if (u.pathname === "/signin") return html("로그인", `<form action=/signin method=post><label for=i>아이디</label><input id=i name=id autocomplete=username><label for=p>비밀번호</label><input type=password id=p name=pw autocomplete=current-password><button>로그인</button></form>`);
   if (u.pathname === "/home") return html("내 정보", "<h1>환영합니다</h1><p>김 회원님의 예약 내역이에요.</p><a href=/signin>로그아웃</a>");
+  if (u.pathname === "/size") { got.size = u.searchParams.get("v"); return r.end(); }
   if (u.pathname === "/private") return html("내 비밀 메일", "아무에게도 안 보여야 함");
   r.writeHead(404); r.end();
 });
@@ -93,8 +94,8 @@ try {
   check("원래 있던 로그인이 그대로임", got.member === true);
 
   const live = () => phone.waitForSelector("#s-screen:not([hidden])", { timeout: 15000 }).then(() => phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 })).then(() => sleep(700));
-  // The page is 360 wide while it is shown.
-  const tap = async (x, y) => { const box = await phone.locator("#shot-img").boundingBox(), k = box.width / 360; await phone.mouse.click(box.x + x * k, box.y + y * k); };
+  // The page is shown at its own size.
+  const tap = async (x, y) => { const box = await phone.locator("#shot-img").boundingBox(), k = box.width / +got.size.split("x")[0]; await phone.mouse.click(box.x + x * k, box.y + y * k); };
   const typing = () => phone.waitForFunction(() => document.activeElement?.id === "typer", null, { timeout: 5000 }).then(() => sleep(400)).then(() => true, () => false);
   await live();
   check("실제 화면이 휴대폰에 옴", true);

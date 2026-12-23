@@ -84,8 +84,6 @@ const AS = {
   "Page.handleJavaScriptDialog": async (p, q) => { await (q.accept ? p.page.acceptDialog(q.promptText) : p.page.dismissDialog()); return {}; },
   "Page.setInterceptFileChooserDialog": () => ({}), // on by itself while somebody listens for it
   "DOM.setFileInputFiles": async (p, q) => { await p.files[q.backendNodeId - 1].setFiles(q.files.map((f) => ({ name: f.name, mimeType: f.type, buffer: Buffer.from(f.data, "base64") }))); return {}; },
-  "Emulation.setDeviceMetricsOverride": async (p, q) => { await p.page.setViewportSize({ width: q.width, height: q.height }); return {}; },
-  "Emulation.clearDeviceMetricsOverride": async (p) => { await p.page.emulate(null); return {}; },
 };
 const DO = {
   list: known,

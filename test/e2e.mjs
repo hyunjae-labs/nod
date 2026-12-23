@@ -103,9 +103,9 @@ try {
   await phone.evaluate(() => { const c = document.getElementById("shot-img"), g = c.getContext("2d"), d = g.drawImage; window.sizes = []; g.drawImage = function (...a) { d.apply(this, a); window.sizes.push(c.width + "x" + c.height); }; });
   await sleep(5500);
   const sizes = await phone.evaluate(() => window.sizes);
-  check("가만히 있는 화면이 깜빡이지 않음(그림 크기가 그대로)", sizes.length > 0 && new Set(sizes).size === 1, `${sizes.length}장 ${[...new Set(sizes)]}`);
+  check("가만히 있는 화면이 깜빡이지 않음(그림 크기가 그대로)", new Set(sizes).size <= 1, `${sizes.length}장 ${[...new Set(sizes)]}`);
 
-  // where is the CAPTCHA input on the real page (390x780 while live)? tap that spot on the phone's picture
+  // where is the CAPTCHA input on the real page ? tap that spot on the phone's picture
   const port = readFileSync(join(DIR, "browser-profile", "DevToolsActivePort"), "utf8").split("\n")[0].trim(); // the test looks inside; agents are refused while the user works
   const pb = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const sitePage = pb.contexts()[0].pages().find((p) => p.url().startsWith(SITE));

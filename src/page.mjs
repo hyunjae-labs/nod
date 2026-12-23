@@ -98,7 +98,7 @@ export const STATE_JS = `(() => {${BASE}
       .find((t) => t.length > 3 && t.length < 160 && t !== document.title.trim() && !all("h1, h2").some((h) => textOf(h) === t)) || "";
     return { url: location.href, host: location.host, secure: location.protocol === "https:", ready: document.readyState === "complete", title: document.title.slice(0, 80), step, hard: captcha || keypad || frame, fields: out, alert: bad, approve, blocked, others,
       auto: caps.length > 0 && caps.every((e) => /turnstile/i.test([e.src, cls(e), e.id].join(" "))),
-      pending: covered || spinner || (few && (text.trim().length < 2 || (text.length < 400 && new RegExp(${JSON.stringify(BUSY_SRC)}, "i").test(text)))),
+      since: performance.timeOrigin, pending: covered || spinner || (few && (text.trim().length < 2 || (text.length < 400 && new RegExp(${JSON.stringify(BUSY_SRC)}, "i").test(text)))),
       few, words: [...new Set([...(text + " " + document.title).matchAll(new RegExp(${JSON.stringify(PROOF_SRC)}, "gi"))].map((m) => m[0].replace(/\\s+/g, "").toLowerCase()))], size: text.length };
   }
 })()`;

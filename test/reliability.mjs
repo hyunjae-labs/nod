@@ -85,11 +85,7 @@ try {
   const port = readFileSync(join(DIR, "browser-profile", "DevToolsActivePort"), "utf8").split("\n")[0].trim();
   const pb = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
   const sitePage = pb.contexts()[0].pages().find((p) => p.url().startsWith(SITE));
-  // It hangs while nod is fitting the page to the phone (a wide page is measured again at every new address).
-  await sitePage.evaluate(() => { document.querySelector("meta[name=viewport]")?.remove(); document.body.insertAdjacentHTML("beforeend", "<div style='width:900px'>wide</div>"); history.pushState(0, "", "?wide"); });
-  await sitePage.waitForFunction(() => innerWidth === 980, null, { timeout: 15000 });
-  await sleep(600);
-  sitePage.evaluate(() => { addEventListener("resize", () => { for (;;) {} }); history.pushState(0, "", "?next"); }).catch(() => {});
+  sitePage.evaluate(() => { setTimeout(() => { for (;;) {} }, 50); }).catch(() => {});
   const t2 = Date.now();
   const told = await phone.waitForFunction(() => /다시 불러오고 있어요/.test(document.body.innerText), null, { timeout: 12000 }).then(() => true, () => false);
   timings.stallNoticeMs = Date.now() - t2;

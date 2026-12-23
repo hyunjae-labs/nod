@@ -48,8 +48,8 @@ h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margi
 .alert{background:#fdecee;color:#c0213a;border-radius:12px;padding:10px 12px;font-size:.9375rem;overflow-wrap:anywhere}
 @media (prefers-color-scheme:dark){.alert{background:#3a1d22;color:#ff8a99}}
 .hint[hidden]{display:none!important}.hint{display:flex;gap:8px;align-items:flex-start;background:var(--hint);border:1px solid var(--hint-line);border-radius:12px;padding:10px 12px;font-size:.9375rem}
-.shot{border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
-.shot canvas{width:100%;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
+.shot{border-radius:16px;overflow:hidden;background:var(--field);box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
+.shot canvas{position:absolute;left:0;top:0;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
 #s-screen{gap:12px}
 body.kb #s-screen .hint,body.kb .two,body.kb .bar,body.kb #s-screen .site small{display:none}
 body.kb #s-screen .site{padding:6px 12px}
@@ -258,7 +258,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       connect: () => show("s-connect"),
       card: () => onMessage({ t: "state", step: "login", ...base, alert, fields: [{ fid: 0, label: KO ? "아이디 또는 이메일" : "Username or email", kind: "username", value: "user@example.com" }, { fid: 1, label: "비밀번호", kind: "password" }], keep: "off" }),
       otp: () => onMessage({ t: "state", step: "otp", ...base, alert, fields: [{ fid: 0, label: "인증번호", kind: "otp", max: 6 }] }),
-      screen: () => { onMessage({ t: "state", step: "screen", ...base, note: alert }); $("shot-wait").hidden = true; draw("data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="390" height="780"><rect width="390" height="780" fill="#fff"/><text x="24" y="60" font-size="22" font-family="sans-serif">' + (KO ? "보안 문자 입력" : "Security check") + '</text><rect x="24" y="90" width="342" height="110" rx="10" fill="#eef1f4"/><text x="80" y="165" font-size="46" font-family="Georgia">7 K 2 Q 9</text><rect x="24" y="222" width="342" height="52" rx="10" fill="#fff" stroke="#3182f6" stroke-width="2"/><rect x="24" y="292" width="342" height="52" rx="10" fill="#fee500"/></svg>')).catch(() => {}); },
+      screen: () => { onMessage({ t: "state", step: "screen", ...base, note: alert }); $("shot-wait").hidden = true; draw("data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1600" viewBox="0 0 1280 800" font-family="sans-serif" fill="#191f28"><rect width="1280" height="800" fill="#fff"/><rect width="1280" height="64" fill="#f2f4f6"/><text x="40" y="41" font-size="22" font-weight="700">' + (KO ? "예시 계정" : "Example account") + '</text><text x="1240" y="40" font-size="15" text-anchor="end" fill="#6b7684">' + (KO ? "고객센터" : "Help") + '</text><rect x="440" y="150" width="400" height="430" rx="14" fill="#fff" stroke="#d1d6db"/><text x="470" y="205" font-size="22" font-weight="700">' + (KO ? "보안 문자 입력" : "Security check") + '</text><rect x="470" y="230" width="340" height="110" rx="8" fill="#eef1f4"/><text x="640" y="302" font-size="46" font-family="Georgia" text-anchor="middle">7 K 2 Q 9</text><rect x="470" y="365" width="340" height="52" rx="8" fill="#fff" stroke="#3182f6" stroke-width="2"/><rect x="470" y="440" width="340" height="52" rx="8" fill="#03b26c"/><text x="640" y="473" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">' + (KO ? "확인" : "Continue") + '</text></svg>')).catch(() => {}); },
       pick: () => { onMessage({ t: "state", step: "screen", ...base, fields: [] }); pick({ t: "pick", kind: "select", label: KO ? "카드사" : "Card", options: (KO ? ["카드사를 골라 주세요", "국민카드", "신한카드", "현대카드", "삼성카드"] : ["Choose a card", "Visa", "Mastercard", "Amex"]).map((text, i) => ({ i, text, on: i === 2 })) }); },
       file: () => { onMessage({ t: "state", step: "screen", ...base, fields: [] }); pick({ t: "file" }); },
       done: () => { setSite(base); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", host, KO ? "오후 7:29" : "7:29 PM"); show("s-done"); },
@@ -324,7 +324,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
         const proof = await prove(k, raw.n);
         c.send(JSON.stringify({ id: k.id, proof }));
         c.conn = raw.n;
-        send({ op: "hello", device, ...room() });
+        send({ op: "hello", device });
         return;
       }
       if (!ok) { // the only other thing said in the clear: no
@@ -489,24 +489,33 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     hint(m.approve && "휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.");
     if (!live) { $("shot-wait").hidden = false; $("shot-wait").textContent = T("화면을 불러오는 중"); }
     live = true;
+    if (m.page !== pageNo) { pageNo = m.page; zoom = { k: 1, x: 0, y: 0 }; }
     if ($("s-pick").hidden) show("s-screen");
+    place(); // at once, before the first picture; again when the keyboard has moved
     fit();
   }
   // The free space for the picture: the visible screen (it shrinks when the keyboard opens) less what is around it.
   const vv = window.visualViewport;
   function room() {
-    const h = vv ? vv.height : innerHeight, w = Math.min(document.documentElement.clientWidth, 1400) - 40;
+    const h = vv ? vv.height : innerHeight;
     const kb = document.activeElement === typer && screen.height - h > 260 && innerWidth < innerHeight;
     document.body.classList.toggle("kb", kb);
     let used = kb ? 78 : 230;
     const box = $("s-screen");
     if (!box.hidden) { used = 0; for (const e of box.children) if (e.id !== "shot" && !e.classList.contains("grow") && e.offsetHeight) used += e.offsetHeight + 12; used += 48; }
-    return { w: Math.round(w), h: Math.round(Math.max(kb ? 180 : 320, h - used)) };
+    return Math.round(Math.max(kb ? 180 : 320, h - used));
   }
-  let fitTimer = null, sentRoom = "";
+  let fitTimer = null;
   function fit() {
     clearTimeout(fitTimer);
-    fitTimer = setTimeout(() => { if (!live) return; const r = room(), k = r.w + "x" + r.h; $("shot").style.minHeight = r.h + "px"; if (k !== sentRoom && send({ op: "view", ...r })) sentRoom = k; if (document.body.classList.contains("kb")) scrollTo(0, 0); }, 120);
+    fitTimer = setTimeout(place, 120);
+  }
+  function place() {
+    if (!live) return;
+    $("shot").style.height = room() + "px";
+    const kb = document.body.classList.contains("kb");
+    paint(kb);
+    if (kb) scrollTo(0, 0);
   }
   (vv || window).addEventListener("resize", fit);
   // Shown before the next one is asked for. Drawn only when it is ready: Safari shows an empty picture for a moment
@@ -519,20 +528,29 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     const i = new Image(), c = $("shot-img");
     i.src = u;
     await i.decode();
-    if (c.width !== i.naturalWidth || c.height !== i.naturalHeight) { c.width = i.naturalWidth; c.height = i.naturalHeight; }
+    if (c.width !== i.naturalWidth || c.height !== i.naturalHeight) { c.width = i.naturalWidth; c.height = i.naturalHeight; paint(); }
     c.getContext("2d").drawImage(i, 0, 0);
   }
 
   // Fingers on the picture. One finger still: a tap. One finger moving: drag or scroll (the computer decides by what
-  // is under it). Holding: press and hold. Two fingers: zoom, here on the phone only.
+  // is under it). Holding: press and hold. Two fingers: zoom, here on the phone only. Enlarged, one finger moves the
+  // picture, and scrolls the page once the picture's edge is reached.
   const img = $("shot-img"), fingers = new Map();
-  let start = null, holdT = null, lastMove = 0, zoom = { k: 1, x: 0, y: 0 }, pinch = null;
+  let start = null, holdT = null, lastMove = 0, zoom = { k: 1, x: 0, y: 0 }, pinch = null, base = 0, spot = null, pageNo = 0;
   const at = (e) => { const r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
-  const paintZoom = () => {
-    const w = img.offsetWidth, h = img.offsetHeight;
-    zoom.x = Math.min(0, Math.max(w - w * zoom.k, zoom.x)); zoom.y = Math.min(0, Math.max(h - h * zoom.k, zoom.y));
-    img.style.transform = zoom.k > 1.02 ? `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.k})` : "";
-  };
+  // The whole picture fits the box at k = 1. When the box changes (the keyboard opens), what was enlarged stays as big
+  // as it was, and the spot tapped last stays in sight.
+  function paint(typing) {
+    const bw = $("shot").clientWidth, bh = $("shot").clientHeight, f = Math.min(bw / img.width, bh / img.height);
+    if (!(f > 0)) return;
+    if (base && base !== f && zoom.k > 1) zoom.k = Math.max(1, zoom.k * base / f);
+    base = f;
+    img.style.width = img.width * f + "px"; img.style.height = img.height * f + "px";
+    const w = img.width * f * zoom.k, h = img.height * f * zoom.k, within = (v, size, box) => size <= box ? (box - size) / 2 : Math.min(0, Math.max(box - size, v));
+    if (typing && spot) { const y = zoom.y + spot.y * h, x = zoom.x + spot.x * w; if (y < 40 || y > bh - 40) zoom.y = bh / 2 - spot.y * h; if (x < 40 || x > bw - 40) zoom.x = bw / 2 - spot.x * w; }
+    zoom.x = within(zoom.x, w, bw); zoom.y = within(zoom.y, h, bh);
+    img.style.transform = `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.k})`;
+  }
   const two = () => { const [a, b] = [...fingers.values()], r = $("shot").getBoundingClientRect(); return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }; };
   img.addEventListener("dragstart", (e) => e.preventDefault());
   img.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -551,16 +569,16 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (!fingers.has(e.pointerId)) return;
     fingers.set(e.pointerId, e);
     if (pinch && fingers.size === 2) {
-      const n = two(), k = Math.min(4, Math.max(1, pinch.z.k * n.d / pinch.d));
+      const n = two(), k = Math.min(Math.max(4, 2 / base), Math.max(1, pinch.z.k * n.d / pinch.d));
       zoom = { k, x: n.x - (pinch.x - pinch.z.x) * k / pinch.z.k, y: n.y - (pinch.y - pinch.z.y) * k / pinch.z.k };
-      return paintZoom();
+      return paint();
     }
     if (!start) return;
     if (!start.moved && Math.hypot(e.clientX - start.cx, e.clientY - start.cy) < 8) return;
     start.moved = true;
     clearTimeout(holdT);
-    // Zoomed in, one finger moves the picture (hold first to drag something on the page).
-    if (zoom.k > 1.02 && !start.held) { start.pan = true; zoom = { k: zoom.k, x: start.z.x + e.clientX - start.cx, y: start.z.y + e.clientY - start.cy }; return paintZoom(); }
+    // The picture takes up the movement as far as it goes; what is left over reaches the page as a scroll.
+    if (zoom.k > 1.02 && !start.held && !start.drag) { zoom = { k: zoom.k, x: start.z.x + e.clientX - start.cx, y: start.z.y + e.clientY - start.cy }; paint(); }
     if (Date.now() - lastMove < 30) { start.last = at(e); return; }
     lastMove = Date.now(); start.last = null;
     send({ op: "move", ...at(e) });
@@ -581,6 +599,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (!tapAt) return;
     // Phones open the keyboard only from inside the tap itself: so only when there is a field at that spot. Tapping
     // a picture or a button must not make the keyboard jump up.
+    spot = tapAt;
     const { x, y } = tapAt, p = places.find(([l, t, r, b]) => x >= l - .01 && x <= r + .01 && y >= t - .01 && y <= b + .01);
     if (p) { typer.inputMode = p[5] ? "numeric" : "text"; resetTyper(); typer.focus({ preventScroll: true }); } else typer.blur();
     send({ op: "tap", i: ++taps, ...tapAt });
@@ -670,6 +689,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       return cardFor(m);
     }
     if (m.t === "places") { places = m.list; return; }
+    if (m.t === "drag") { if (start) start.drag = true; return; }
     if (m.t === "got") return got();
     if (m.t === "redo") { going = false; $("card-go").disabled = false; return; }
     if (m.t === "pong") return;

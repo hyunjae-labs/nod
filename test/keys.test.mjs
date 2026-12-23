@@ -15,9 +15,9 @@ test("both sides derive the same id and keys; proof checks; wrong key fails", as
 
 test("sealed messages open only with the right key, direction and sequence", async () => {
   const k = await K.derive(newKey());
-  const box = await K.seal(k, "p", "conn1", 3, { op: "fill", values: { a: "pw" } });
-  assert.ok(!box.includes("pw"));
-  assert.deepEqual((await K.open(k, "p", "conn1", box)).msg, { op: "fill", values: { a: "pw" } });
+  const box = await K.seal(k, "p", "conn1", 3, { op: "fill", values: { a: "a long password" } });
+  assert.ok(!box.includes("password"));
+  assert.deepEqual((await K.open(k, "p", "conn1", box)).msg, { op: "fill", values: { a: "a long password" } });
   await assert.rejects(K.open(k, "c", "conn1", box));
   await assert.rejects(K.open(k, "p", "conn2", box)); // recorded on one connection, sent on another
   await assert.rejects(K.open(k, "p", "conn1", JSON.stringify({ ...JSON.parse(box), s: "3" })));

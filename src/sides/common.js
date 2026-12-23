@@ -43,6 +43,6 @@ const work = async (until, begin = () => {}) => {
 };
 // Only what nod uses, and of a request only its number and kind.
 const EVENTS = ["Page.javascriptDialogOpening", "Page.javascriptDialogClosed", "Page.fileChooserOpened", "Page.screencastFrame", "Network.requestWillBeSent", "Network.loadingFinished", "Network.loadingFailed"];
-const pass = (target, method, p) => say({ target, method, params: method.startsWith("Network.") ? { requestId: p.requestId, type: p.type, request: { url: (p.request?.url || "").slice(0, 20) } } : p });
+const pass = (target, method, p) => say({ target, method, params: method.startsWith("Network.") ? { requestId: p.requestId, type: p.type, frameId: p.frameId, request: { url: (p.request?.url || "").slice(0, 20) } } : p });
 const only = (fit) => { if (fit.length === 1) mine.add(fit[0].id); return { tabs: fit.map(({ id, url, title }) => ({ id, url, title })) }; };
 const fits = (t, { match, id }) => web(t.url) && (id ? t.id === id : !!match && (t.url + " " + t.title).toLowerCase().includes(String(match).toLowerCase()));

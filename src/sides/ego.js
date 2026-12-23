@@ -34,15 +34,16 @@ const known = async () => {
   return [...at.values()].filter((t) => mine.has(t.id));
 };
 const pageOf = async (id) => { if (!mine.has(id) || !pages.has(id)) throw new Error("NO_TAB"); return pages.get(id); };
-// Should ego connect to a tab anew all the same, what was set up in it is set up again.
-const SETUP = /^(Page\.(enable|setInterceptFileChooserDialog|startScreencast)|Network\.enable|Emulation\.set\w+)$/;
-const again = async (p, now) => { if (p.session && p.session !== now) for (const [m, q] of p.setup || []) await p.page.cdp(m, q).catch(() => {}); p.session = now; };
+// Should ego connect to a tab anew all the same, what was set up in it is set up again. What a request did meanwhile was
+// not heard, so nod must not go on waiting for its end.
+const SETUP = /^(Page\.(enable|setInterceptFileChooserDialog|startScreencast)|Network\.enable)$/;
+const again = async (id, p, now) => { if (p.session && p.session !== now) { pass(id, "Network.reset", {}); for (const [m, q] of p.setup || []) await p.page.cdp(m, q).catch(() => {}); } p.session = now; };
 const listen = async (id) => {
   if (on.has(id)) return;
   on.add(id);
   const p = pages.get(id), { page } = p;
   for (let bad = 0; on.has(id) && !over; ) {
-    try { const e = await page.events(); bad = 0; for (const x of Array.isArray(e) ? e : e?.events || []) { if (x.sessionId) await again(p, x.sessionId); if (EVENTS.includes(x.method)) pass(id, x.method, x.params); } await nap(30); }
+    try { const e = await page.events(); bad = 0; for (const x of Array.isArray(e) ? e : e?.events || []) { if (x.sessionId) await again(id, p, x.sessionId); if (EVENTS.includes(x.method)) pass(id, x.method, x.params); } await nap(30); }
     catch { if (++bad > 5) break; await nap(200); }
   }
   if (on.delete(id) && !over) say({ gone: id });
@@ -73,7 +74,6 @@ const DO = {
     p.setup ||= new Map();
     if (SETUP.test(method)) p.setup.set(method, params || {});
     if (method === "Page.stopScreencast") p.setup.delete("Page.startScreencast");
-    if (method === "Emulation.clearDeviceMetricsOverride") p.setup.delete("Emulation.setDeviceMetricsOverride");
     if (method !== "Nod.fieldInFrame") return page.cdp(method, params || {});
     // A frame of another site cannot be asked what was tapped in it. Does it have a text box at all?
     const url = (await space.cdp("Target.getTargets")).targetInfos.find((t) => t.targetId === params.frameId)?.url;

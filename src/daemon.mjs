@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.6.4";
+export const VERSION = "2.7.0";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -28,7 +28,6 @@ const IDLE = 30 * 60000; // an opened session ends after this long without the p
 const MAX_LIFE = 60 * 60000; // and after this long in any case
 const UNDO = 6000; // "not finished after all" works this long; the agent is told only afterwards
 const DIALOG = +process.env.NOD_DIALOG_MS || 3 * 60000; // a site's question nobody answers is answered "cancel"
-const VIEW = { width: 390, height: 640 }; // the phone sends its own size when it joins
 const MAX_UPLOAD = 50 * 1024 * 1024;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -248,8 +247,8 @@ function push(s, msg) {
 // line the picture gets rarer, never older.
 function pushFrame(s, jpeg) {
   const conn = s.phone;
-  if (!conn?.open) return;
-  conn.next = jpeg;
+  if (!conn?.open || jpeg === conn.lastShot) return; // filming again gives the same picture of a still page
+  conn.next = conn.lastShot = jpeg;
   pumpFrames(s, conn);
 }
 function pumpFrames(s, conn) {
@@ -267,6 +266,7 @@ async function readState(s) {
   const t = await tabOf(s);
   const st = await t.eval(STATE_JS, 3000);
   if (st.fields.length || (st.step === "screen" && !st.blocked)) s.had = true;
+  if (st.ready) t.arrived(st.since);
   s.others = st.others;
   s.blocked = st.blocked;
   // The screen is also the way for a page with no fields we understand (a QR code, a keypad made of pictures).
@@ -286,15 +286,17 @@ async function show(s, st, extra = {}) {
   s.site = { url: st.url, host: st.host, title: st.title };
   s.step = st.step;
   s.shown = st.sig;
-  const { sig, empty, ready, url, pending, proof, few, words, size: _, auto, hard, ...view } = st;
+  const { sig, empty, ready, url, pending, proof, few, words, size: _, auto, hard, since, ...view } = st;
   if (keepable(st)) view.keep = (await vault.get(siteOf(url)).then((i) => (i ? "on" : "off"), () => "")) || undefined;
   if (!s.phone?.open) return;
   // Another site than before (a login or payment page elsewhere): said out loud, not only in the address line.
+  const page = s.tab + st.url.split("#")[0];
+  if (page !== s.pageShown) { s.pageShown = page; s.pageNo = (s.pageNo || 0) + 1; } // another page: seen whole again
   const moved = s.hostShown && s.hostShown !== st.host ? st.host : "";
   s.hostShown = st.host;
   if (st.step === "screen") await startLive(s); else await stopLive(s);
   view.back = !!(await earlier(s)) && !!s.live;
-  await push(s, { t: "state", ...view, moved, alert: s.said || st.alert, ...extra });
+  await push(s, { t: "state", ...view, page: s.pageNo, moved, alert: s.said || st.alert, ...extra });
   s.said = "";
   if (s.live) await places(s);
 }
@@ -309,7 +311,8 @@ async function earlier(s) {
 }
 
 async function places(s) {
-  const list = await (await tabOf(s)).eval(PLACES_JS, 2000).catch(() => null);
+  const { list, ...real } = (await (await tabOf(s)).eval(`({ width: innerWidth, height: innerHeight, list: ${PLACES_JS} })`, 2000).catch(() => null)) || {};
+  if (list) s.real = real; // the window may have changed at the computer
   const key = JSON.stringify(list);
   if (!list || key === s.phone?.placesKey) return;
   if (s.phone) s.phone.placesKey = key;
@@ -428,7 +431,6 @@ async function look(s) {
     s.misses = 0;
     return reopen(s);
   }
-  if (s.live && st.ready && s.fitFor !== st.url.split("#")[0]) await size(s, s.cdp); // another page: its own width
   if (s.live && Date.now() - s.lastFrame >= 4000) film(s, s.cdp).catch(() => {});
   if (st.sig !== s.lastSig) { s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
   s.same++;
@@ -506,82 +508,37 @@ async function reopen(s) {
 
 // ---- live screen (CAPTCHA, keypads, anything a card cannot do) -------------------------------------------------
 async function startLive(s) {
-  if (s.live && s.cdp && !s.cdp.closed) return;
+  if (s.live && s.cdp && !s.cdp.closed) { if (!s.phone?.lastShot) await film(s, s.cdp); return; } // a phone that just joined
   const t = await tabOf(s);
   s.live = true;
-  s.lastFrame = Date.now();
-  await size(s, t);
-}
-
-// The page gets the size of the phone's free space, so the picture fits without scrolling our own page, and shrinks
-// when the keyboard opens (the field being typed into then stays visible).
-const size = (s, t, push) => (s.sizing = (s.sizing || Promise.resolve()).catch(() => {}).then(() => s.live && resize(s, t, push))); // one after the other
-async function resize(s, t, push) {
-  const v = s.view || VIEW;
-  // Only the window gets narrow. The screen stays the size it really is: a Mac or Windows browser that claims a screen
-  // as small as a phone contradicts itself, and a government site refused every lookup from it (2026-12-22).
-  s.screen ||= await t.eval("({ screenWidth: screen.width, screenHeight: screen.height })", 2000);
-  const set = (width, height) => { s.real = { width, height }; return t.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: false, ...s.screen }, 3000); }; // short waits: a page that hangs is found by the next look
-  if (push) await set(v.width, v.height + 1);
-  await set(v.width, v.height);
-  await t.send("Emulation.setScrollbarsHidden", { hidden: true }, 3000).catch(() => {});
-  // A page not made for phones and too wide for the narrow window is shown whole, 980 wide, as a phone does.
-  const page = await t.eval("({ url: location.href.split('#')[0], ready: document.readyState === 'complete', wide: !document.querySelector('meta[name=viewport]') && document.documentElement.scrollWidth > innerWidth + 20 })", 2000);
-  s.fitFor = page?.ready ? page.url : null;
-  if (page?.wide) await set(980, Math.round((v.height * 980) / v.width));
+  if (s.phone) s.phone.lastShot = null;
+  await measure(s, t);
   await film(s, t);
 }
+
+// The page is filmed as it is: neither its window nor its screen is touched, so a site looks and behaves as always.
+// Making it bigger to read is done on the phone, with the picture alone.
+async function measure(s, t) { s.real = await t.eval("({ width: innerWidth, height: innerHeight })", 2000); }
 // Chrome only sends a picture when something changes, and one at the start. Never a screenshot in between: taking one
-// changes the window's size and sharpness for a moment, which flickers on the phone and can leave a wrong size behind.
+// changes the window's size and sharpness for a moment, which flickers on the phone.
 async function film(s, t) {
-  const v = s.view || VIEW;
   s.lastFrame = Date.now();
   await t.send("Page.stopScreencast", {}, 3000).catch(() => {});
-  await t.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: v.width * 2, maxHeight: v.height * 2 }, 3000);
-}
-function setView(s, m) {
-  const w = Math.round(Number(m.w)), h = Math.round(Number(m.h));
-  if (!(w >= 200 && w <= 1400 && h >= 150 && h <= 1600)) return false;
-  // Pages made for phones expect about 390 wide; a wide phone (landscape) keeps its own width.
-  const k = Math.max(1, 360 / w);
-  const v = { width: Math.round(w * k), height: Math.round(h * k) };
-  if (s.view && s.view.width === v.width && s.view.height === v.height) return false;
-  s.view = v;
-  return true;
+  await t.send("Page.startScreencast", { format: "jpeg", quality: 55, maxWidth: 2600, maxHeight: 2600 }, 3000);
 }
 
 async function stopLive(s) {
   if (s.phone) s.phone.placesKey = null;
   if (!s.live || !s.cdp || s.cdp.closed) { s.live = false; return; }
   s.live = false;
-  await s.sizing?.catch(() => {}); // or it would set its size after this
   await s.cdp.send("Page.stopScreencast", {}, 3000).catch(() => {});
-  await s.cdp.send("Emulation.clearDeviceMetricsOverride", {}, 3000).catch(() => {});
-  await s.cdp.send("Emulation.setScrollbarsHidden", { hidden: false }, 3000).catch(() => {});
 }
 
 async function onFrame(s, f) {
   s.cdp?.send("Page.screencastFrameAck", { sessionId: f.sessionId }).catch(() => {});
   if (!s.live) return;
   s.lastFrame = Date.now();
-  if (misfit(s, f)) return;
   pushFrame(s, f.data);
-}
-function jpegSize(data) {
-  const b = Buffer.from(data.slice(0, 8000), "base64");
-  for (let i = 2; i + 9 < b.length && b[i] === 0xff; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1] >= 0xc0 && b[i + 1] <= 0xc2) return { w: b.readUInt16BE(i + 7), h: b.readUInt16BE(i + 5) };
-  return null;
-}
-// After two changes of size in a row Chrome sometimes goes on filming at the old size, although the page has the new
-// one: the picture is then too small and taps land beside their target. Such a picture is not shown; a small push to the
-// size brings the film along. After three tries it is shown as it is.
-function misfit(s, { metadata: m, data }) {
-  const p = m?.deviceWidth && s.real && jpegSize(data);
-  const ok = !p || (Math.abs(m.deviceWidth - s.real.width) < 2 && Math.abs(m.deviceHeight - s.real.height) < 2 && Math.abs((p.w / p.h) * (s.real.height / s.real.width) - 1) < 0.02);
-  if (ok) { clearTimeout(s.nudge); s.nudge = null; s.nudges = 0; return false; }
-  if ((s.nudges || 0) >= 3) return false;
-  s.nudge ||= setTimeout(() => { s.nudge = null; s.nudges = (s.nudges || 0) + 1; if (s.live && s.cdp && !s.cdp.closed) size(s, s.cdp, true).catch(() => {}); }, 250);
-  return true;
 }
 
 // ---- what the phone can ask ------------------------------------------------------------------------------------
@@ -619,7 +576,7 @@ async function hit(s, t, x, y) {
   }
   return at;
 }
-const point = (s, m) => { const v = s.real || s.view || VIEW; return [unit(m.x) * v.width, unit(m.y) * v.height]; };
+const point = (s, m) => [unit(m.x) * s.real.width, unit(m.y) * s.real.height];
 const press = (t, type, x, y, buttons) => t.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
 
 // One character as a key press: code boxes often listen for keys, not for text.
@@ -728,6 +685,7 @@ async function handle(s, m) {
       if (!s.live) return;
       const [x, y] = point(s, m);
       s.finger = { x, y, sx: x, sy: y, drag: (await hit(s, t, x, y)).info.kind === "drag", pressed: false };
+      if (s.finger.drag) return push(s, { t: "drag" }); // the finger moves this, not the enlarged picture
       return;
     }
     case "hold": case "move": {
@@ -752,9 +710,6 @@ async function handle(s, m) {
       acted(s);
       return press(t, "mouseReleased", f.x, f.y, 0);
     }
-    case "view":
-      if (setView(s, m) && s.live) await size(s, t);
-      return;
     case "edit": // what changed in the phone's own text box: some characters taken off the end, some added
       if (!s.live) return;
       for (let i = Math.min(200, Number(m.del) || 0); i > 0; i--) await key(t, "Backspace");
@@ -767,7 +722,7 @@ async function handle(s, m) {
       if (s.live) await key(t, m.k);
       return;
     case "scroll":
-      if (s.live) await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: (s.real || VIEW).width / 2, y: (s.real || VIEW).height / 2, deltaX: 0, deltaY: Math.max(-2000, Math.min(2000, Number(m.dy) || 0)) });
+      if (s.live) await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: s.real.width / 2, y: s.real.height / 2, deltaX: 0, deltaY: Math.max(-2000, Math.min(2000, Number(m.dy) || 0)) });
       return;
     case "done":
       finish(s, "done");
@@ -846,7 +801,6 @@ function onPhone(conn) {
       conn.device = d;
       s = cand;
       s.phone = conn;
-      setView(s, msg);
       if (!s.opened) { s.opened = Date.now(); s.first = true; }
       s.last = Date.now();
       saveSessions();

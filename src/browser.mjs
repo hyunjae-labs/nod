@@ -324,13 +324,30 @@ export class Tab extends EventEmitter {
   // every page (Aside has one built in) never reports its end.
   net(what, p) {
     this.under ||= new Map();
-    if (what === "requestWillBeSent" && /^(Document|XHR|Fetch|Script)$/.test(p.type || "") && !/^chrome-extension:/.test(p.request?.url || "")) this.under.set(p.requestId, Date.now());
-    else if (what === "loadingFinished" || what === "loadingFailed") { if (!this.under.delete(p.requestId)) return; } else return;
+    if (what === "reset") this.under.clear();
+    else if (what === "requestWillBeSent" && /^(Document|XHR|Fetch|Script)$/.test(p.type || "") && !/^chrome-extension:/.test(p.request?.url || "")) {
+      const first = this.under.get(p.requestId)?.first || Date.now();
+      this.under.delete(p.requestId); // sent on to another address: it is the newest again
+      this.under.set(p.requestId, { at: Date.now(), first, page: p.type === "Document" && p.frameId === this.id, frame: p.type === "Document" && p.frameId !== this.id });
+    } else if (what === "loadingFinished" || what === "loadingFailed") {
+      const r = this.under.get(p.requestId);
+      if (!r) return;
+      // A new page is there: what the one before it had asked for may never report its end.
+      if (r.page && what === "loadingFinished") this.upTo(p.requestId); else this.under.delete(p.requestId);
+    } else return;
     this.netAt = Date.now();
   }
+  upTo(last) { for (const id of [...this.under.keys()]) { this.under.delete(id); if (id === last) return; } }
+  // The page says itself that it is there, and since when: its request is over, also when the news of that got lost
+  // (ego lite connects to a tab anew at times, and what happens meanwhile is not heard).
+  arrived(since) {
+    const r = [...(this.under || [])].findLast(([, r]) => r.page && r.first - 500 < since);
+    if (r) this.upTo(r[0]);
+  }
+  // The end of a frame from another site (an advert, a card company) is reported to that frame only: not waited for long.
   quiet(ms) {
     const now = Date.now();
-    return now - (this.netAt || 0) > ms && ![...(this.under || new Map()).values()].some((t) => now - t < 15000);
+    return now - (this.netAt || 0) > ms && ![...(this.under || new Map()).values()].some((r) => now - r.at < (r.frame ? 3000 : 15000));
   }
   send(method, params = {}, timeout = 15000) {
     if (this.closed) return Promise.reject(new Error("TAB_CLOSED"));

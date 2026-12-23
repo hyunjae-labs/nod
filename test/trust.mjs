@@ -169,7 +169,7 @@ await t("10 그림을 누를 때 키보드가 안 뜨고 사이트 크기도 그
   await until(async () => (await vis(p, "s-screen")) && !(await vis(p, "shot-wait"))); await sleep(800);
   await p.evaluate(() => { window.kb = 0; document.getElementById("typer").addEventListener("focus", () => window.kb++); });
   const rs = await page.evaluate(() => window.rs), b = await p.locator("#shot-img").boundingBox();
-  for (const [x, y] of [[.15, .1], [.4, .1], [.65, .1]]) { await p.touchscreen.tap(b.x + b.width * x, b.y + b.height * y); await sleep(350); }
+  const k = b.width / (await page.evaluate(() => innerWidth)); for (const x of [50, 144, 238]) { await p.touchscreen.tap(b.x + k * x, b.y + k * 50); await sleep(350); }
   if (await p.evaluate(() => window.kb)) return "키보드가 뜸";
   if ((await page.evaluate(() => window.rs)) !== rs) return "사이트 크기가 바뀜";
   if ((await page.evaluate(() => window.n)) !== 3) return "눌린 칸 수 " + (await page.evaluate(() => window.n));
@@ -190,7 +190,7 @@ await t("12 카카오톡 안 브라우저에서 연 뒤 Safari로 옮겨도 됨"
 });
 await t("13 끄는 중에 휴대폰이 끊겨도 마우스가 눌린 채 남지 않음", "/drag", async ({ p, page }) => {
   await until(async () => (await vis(p, "s-screen")) && !(await vis(p, "shot-wait"))); await sleep(500);
-  const b = await p.locator("#shot-img").boundingBox(); await p.mouse.move(b.x + 60, b.y + 90); await p.mouse.down(); await p.mouse.move(b.x + 120, b.y + 90, { steps: 8 }); await sleep(500);
+  const b = await p.locator("#shot-img").boundingBox(); const k = b.width / (await page.evaluate(() => innerWidth)); await p.mouse.move(b.x + 80 * k, b.y + 100 * k); await p.mouse.down(); await p.mouse.move(b.x + 240 * k, b.y + 100 * k, { steps: 8 }); await sleep(500);
   if ((await page.evaluate(() => window.down)) !== 1) return "(대조) 눌리지 않음";
   await p.close(); if (!(await until(async () => (await page.evaluate(() => window.down)) === 0))) return "눌린 채 남음";
 });
