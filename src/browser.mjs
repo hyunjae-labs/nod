@@ -266,11 +266,26 @@ function profileRuns(profile) {
 
 // The extension with the way to this nod written into it: no other program can pose as nod to it, or as it to nod.
 export function writeExtension(to, bridge) {
+  const users = !!bridge.users;
   const from = join(dirname(fileURLToPath(import.meta.url)), "../extension");
   mkdirSync(to, { recursive: true, mode: 0o700 });
   for (const f of readdirSync(from)) copyFileSync(join(from, f), join(to, f));
   const js = join(to, "background.js");
-  writeFileSync(js, readFileSync(js, "utf8").replace(/const NOD = .*/, () => `const NOD = "ws://127.0.0.1:${bridge.port}/extension/${bridge.secret}";`), { mode: 0o600 });
+  writeFileSync(js, readFileSync(js, "utf8").replace(/const NOD = .*/, () => `const NOD = "ws://127.0.0.1:${bridge.port}/extension/${bridge.secret}";`).replace(/const USERS = .*/, `const USERS = ${users};`), { mode: 0o600 });
+  if (!users) return;
+  const about = join(to, "manifest.json");
+  writeFileSync(about, JSON.stringify({ ...JSON.parse(readFileSync(about, "utf8")), description: "Hands the one tab the agent names to your phone when only you can go on." }, null, 2));
+}
+
+// The user's own Chrome, with the logins it already has. nod never starts or closes it, and reaches it only through the
+// extension the user put there once.
+export class UsersChrome extends Browser {
+  async start() {
+    if (!(await this.bridge.ready(4000)) || !(await this.bridge.answers())) throw new Error("NO_CHROME");
+    return (this.port = this.bridge.address);
+  }
+  // A tab the user or another tool opened: { tabs } that fit. With exactly one, nod may work in it from now on.
+  async adopt(how) { await this.start(); return (await this.bridge.ask("adopt", how)).tabs; }
 }
 
 export function killProfile(profile) {

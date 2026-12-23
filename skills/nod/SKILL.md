@@ -18,7 +18,7 @@ nod is for the piece that is left over, not a way to hand work back. What the us
 - A code that arrives in a mailbox or place the user lets you read, for something they asked for.
 - Payments, orders, messages and cancellations the user asked for, as far as they said.
 
-**Which browser:** start in the one you already have, not in nod's: a browser the user is signed in to, or the Claude app's built-in browser. nod's own browser is for when a link is needed, because a link can only show a page that is open there. If you can see from the start that a login or payment needs the user's phone, open that site in nod's browser at once: a login does not carry over from one browser to another. With no other browser (a terminal session), nod's is fine for everything.
+**Which browser:** start in the one you already have, not in nod's: a browser the user is signed in to, or the Claude app's built-in browser. nod's own browser is for when a link is needed, because a link can only show a page that is open there or in a Chrome of the user that is connected to nod (section 6). `nod status` says "the user's Chrome: connected" when it is: then start there with `--chrome`, because the user is already signed in to their sites. Otherwise, if you can see from the start that a login or payment needs the user's phone, open that site in nod's browser at once: a login does not carry over from one browser to another. With no other browser (a terminal session), nod's is fine for everything.
 
 **A link is right for** what exists only with the user: a code sent to their phone, a CAPTCHA (never solve or get around one yourself), an approval in an app, a fingerprint, a security keypad, a password nobody gave you or saved. Also when the user says they want to do it themselves.
 
@@ -71,7 +71,7 @@ Then run the printed `nod wait <id>` **in the background** (Bash `run_in_backgro
 
 ## 4. Go on in the same browser
 
-The login exists only in nod's own browser, not in the user's Chrome or another browser tool.
+The login exists only in the browser where it was made: nod's own, or the user's Chrome if you asked with `--chrome`. Keep the same flag on every command that follows.
 
 - `nod read` prints the page's text, `nod shot page.jpg` takes a picture, `nod run "<javascript>"` runs in the page (click, fill in, follow a link), `nod open <url>` opens a page. With several tabs add `--match <text>`.
 - With Playwright: `nod browser` prints the address for `chromium.connectOverCDP`. Add `page.on("dialog", () => {})`, or Playwright answers the site's questions before the user can.
@@ -95,11 +95,24 @@ nod uses a browser of its own (Google's Chrome for Testing, fetched at install, 
 
 So go to the step itself first, with `nod open` or `nod run` and look with `nod read` or `nod shot`. If it is refused, do not reload it over and over and do not try to disguise the browser. In this order:
 
-1. **Another browser tool you have** (the Claude app's built-in browser, Claude in Chrome). It may be let in where nod is not. Do everything you can there, typing in what you know included (section 0). A login made in nod does not carry over, and a nod link cannot show that browser: if a step only the user can do is left, have them do it in that window if they are at the computer, otherwise go on to 2 and 3.
+1. **Another browser tool you have** (the Claude app's built-in browser, Claude in Chrome). It may be let in where nod is not. Do everything you can there, typing in what you know included (section 0). If the user's Chrome is connected (section 6), try the step there with `--chrome`. A login made in nod does not carry over, and a nod link cannot show any other browser: if a step only the user can do is left, have them do it in that window if they are at the computer, otherwise go on to 2 and 3.
 2. **Another way the site offers** that you can do: another login method, its other booking page.
 3. **An ordinary link to the page for the user's own phone browser**, with everything the address can hold already filled in (date, time, number of people), and the few taps left, in order. This is not a nod link: you will not see when they are done, so ask them to tell you, then check the result yourself (confirmation page or mail).
 4. **At the computer**: `nod at-computer <url>`, only if they are there.
 
 Tell the user in one line what refused and which way you took. Do not hand them a step you can still do in another browser.
+
+## 6. The user's own Chrome (`--chrome`)
+
+With the nod extension in it, the Chrome the user uses every day can be handed over too, with the logins it already has. Nothing has to be signed in to again, and nod's own browser goes on working beside it.
+
+- `nod open <url> --chrome` opens a tab there, already signed in. `nod read`, `shot`, `run`, `ask` and `browser` take `--chrome` too.
+- For a tab that is already open there: `nod ask --chrome --match <part of its address or title> ...`. If several fit, nod names only those; choose with `--tab <id>`.
+- nod sees only tabs it opened and tabs you named this way. **Name only the tab the task is about**, never try words to find out what else is open. Leave the user's other tabs alone, and close only tabs you opened.
+- While you work in a tab, Chrome shows a bar that nod is debugging it. That is normal.
+
+**Setting it up** (once; only when the user wants it, or agrees when you offer it because their logins are needed): run `nod chrome`. It prints the folder and the three steps at `chrome://extensions`. They have to be done on the computer, in the Chrome profile whose logins are to be used: do them yourself if you can control the screen and the user agreed, otherwise the user does. If they are away from the computer, use nod's own browser for now. `nod chrome` says "connected" when it worked. Updates of nod reach the extension by themselves.
+
+"The user's Chrome does not answer": Chrome is closed. Open it on this computer (macOS `open -g -a "Google Chrome"`), wait half a minute, try again.
 
 More: `${CLAUDE_PLUGIN_ROOT}/README.md`.

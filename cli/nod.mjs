@@ -29,7 +29,7 @@ const APP = join(DIR, "app");
 const COMMAND = join(DIR, "bin", process.platform === "win32" ? "nod.cmd" : "nod");
 const NODE = service.stableNode();
 // Everything nod keeps in DIR; other files there are not ours to delete.
-const OURS = ["app", "bin", "node", "browser", "browser.part", "browser-profile", "uploads", "vault.json", "vault.key", "config.json", "control.json", "extension.json", "extension", "sessions.json", "tunnel.json", "tunnel.log", "backup.json", "daemon.log", "daemon.log.1", "daemon.out", "supervisor.pid"];
+const OURS = ["app", "bin", "node", "browser", "browser.part", "browser-profile", "uploads", "vault.json", "vault.key", "config.json", "control.json", "extension.json", "extension", "chrome-extension", "chrome-extension.json", "sessions.json", "tunnel.json", "tunnel.log", "backup.json", "daemon.log", "daemon.log.1", "daemon.out", "supervisor.pid"];
 const args = process.argv.slice(2);
 const cmd = args[0];
 const opt = (n) => { const i = args.indexOf(n); return i >= 0 ? args[i + 1] : undefined; };
@@ -87,6 +87,8 @@ const SAY = {
   "browser": process.platform === "linux" ? "The browser could not be started. Install Google Chrome or Chromium with this computer's package manager, then try again (some Linux systems do not let a downloaded browser run its sandbox)." : "The browser could not be started. Run: nod status",
   "vault-locked": "The saved logins cannot be read (the key in this computer's key store is not available). Links still work. To start over: nod forget --all",
   "no-tab": "That page is not open in the nod browser. Open it there first (nod open <url>), or pass --open <url>.",
+  "no-tab-chrome": "No tab in the user's Chrome fits. Open the page there with nod open <url> --chrome, or pass --open <url>. Only the Chrome profile that has the nod extension is seen.",
+  "no-chrome": "The user's Chrome does not answer: it is closed, or it does not have the nod extension yet. Open Chrome on this computer, wait half a minute and try again. For the first setup: nod chrome",
   "tunnel-rate-limited": "Cloudflare is limiting how often this computer may open a new phone connection. It retries by itself; try again in about 10 minutes.",
   "no-tunnel": "The phone connection is not up yet (no internet, or the network blocks it). Try again in a minute; nod status shows why.",
 };
@@ -121,6 +123,7 @@ async function main() {
   }
   if (cmd === "uninstall") {
     console.log(service.uninstall({ dir: DIR }));
+    if (existsSync(join(DIR, "chrome-extension.json"))) console.log("The nod extension in the user's own Chrome stays until it is removed at chrome://extensions.");
     stopTunnel(DIR);
     await closeBackup(DIR);
     killProfile(join(DIR, "browser-profile"));
@@ -142,25 +145,38 @@ async function main() {
     console.log(`nod ${s.version} · pid ${s.pid}`);
     console.log(`phone connection: ${s.tunnel === "off" ? "local only (no tunnel)" : s.tunnel.ready ? "ready" : "not ready (" + s.tunnel.protocol + ")"}`);
     console.log(`browser: ${s.browser}`);
+    if (s.chrome) console.log(`the user's Chrome: ${s.chrome}`);
     console.log(`open links: ${s.sessions.length ? s.sessions.map((x) => `${x.host || "?"}${x.phone ? " (phone connected)" : x.opened ? "" : " (not opened yet)"}`).join(", ") : "none"}`);
     return;
   }
   if (cmd === "browser") {
-    const r = await call("/api/cdp");
+    const r = await call("/api/cdp" + (has("--chrome") ? "?chrome" : ""));
     if (r.code !== 200) return fail(r.data);
     console.log(r.data.ws);
     console.error(`Drive this browser so logins done on the phone are yours, e.g. Playwright: chromium.connectOverCDP("http://127.0.0.1:${r.data.port}")`);
     return;
   }
   if (cmd === "open") {
-    const r = await call("/api/open", { method: "POST", body: { url: args[1] } });
+    const r = await call("/api/open", { method: "POST", body: { url: args.slice(1).find((a) => !a.startsWith("--")), chrome: has("--chrome") } });
     if (r.code !== 200) { console.log(SAY[r.data.error] || "not ready: " + r.data.error); process.exit(3); }
     console.log(`${r.data.id}  ${r.data.url}`);
     return;
   }
+  if (cmd === "chrome") {
+    if (!(await running())) { console.log(SAY.NOT_RUNNING); process.exit(3); }
+    const r = await call("/api/chrome", { method: "POST" });
+    if (r.code !== 200) return fail(r.data);
+    if (r.data.connected) return console.log("connected: the user's own Chrome can be used with --chrome (nod open, read, shot, run, ask).");
+    console.log(`not connected yet. If Chrome is only closed, open it and run this again after half a minute. The first time, once, in the Chrome profile whose logins are to be used (on this computer; nod cannot do it by itself):
+  1. Open chrome://extensions
+  2. Turn on "Developer mode" (top right)
+  3. Press "Load unpacked" and choose this folder: ${r.data.dir}
+Then run nod chrome again.`);
+    process.exit(3);
+  }
   if (cmd === "ask") {
     if (!(await running())) { console.log(SAY.NOT_RUNNING); process.exit(3); }
-    const r = await call("/api/ask", { method: "POST", timeout: 150000, body: { noSaved: has("--no-saved"), why: opt("--why") || "", match: opt("--match"), tab: opt("--tab"), open: opt("--open") } });
+    const r = await call("/api/ask", { method: "POST", timeout: 150000, body: { chrome: has("--chrome"), noSaved: has("--no-saved"), why: opt("--why") || "", match: opt("--match"), tab: opt("--tab"), open: opt("--open") } });
     if (r.code !== 200) return fail(r.data);
     if (r.data.status === "done") {
       if (has("--json")) return console.log(JSON.stringify(r.data));
@@ -184,7 +200,7 @@ async function main() {
     if (!(await running())) return fail({ error: "NOT_RUNNING" });
     const free = args.slice(1).filter((a, i, l) => !a.startsWith("--") && !/^--(match|tab)$/.test(l[i - 1] || ""))[0];
     if (cmd !== "read" && !free) { console.log(`usage: nod ${cmd} ${cmd === "shot" ? "<file.jpg>" : "<javascript>"} [--match <text> | --tab <id>]`); process.exit(1); }
-    const r = await call("/api/page", { method: "POST", timeout: 40000, body: { what: cmd, js: free, match: opt("--match"), tab: opt("--tab") } });
+    const r = await call("/api/page", { method: "POST", timeout: 40000, body: { chrome: has("--chrome"), what: cmd, js: free, match: opt("--match"), tab: opt("--tab") } });
     if (r.code !== 200) return fail(r.data);
     if (cmd === "shot") { writeFileSync(free, Buffer.from(r.data.jpeg, "base64")); return console.log("saved " + free); }
     if (r.data.failed) { console.log("the page answered with an error: " + r.data.failed); process.exit(1); }
@@ -211,7 +227,7 @@ async function main() {
     return console.log(r.data.all ? "all saved logins are deleted" : r.data.n ? `deleted ${r.data.n} saved login(s). The browser may still be signed in there.` : "no saved login for that site (see: nod saved)");
   }
   if (cmd === "cancel") { await call("/api/cancel", { method: "POST", body: { id: args[1] } }); return console.log("cancelled"); }
-  console.log("usage: nod ask --why <text> [--match <text> | --tab <id> | --open <url>] [--no-saved] [--no-wait] [--json] | saved | forget <site|--all> | wait <id> [--timeout seconds] [--json] | cancel <id> | read | shot <file> | run <javascript> | at-computer <url> | install | uninstall [--purge] | status | update | browser | open <url>");
+  console.log("usage: nod ask --why <text> [--match <text> | --tab <id> | --open <url>] [--chrome] [--no-saved] [--no-wait] [--json] | saved | forget <site|--all> | wait <id> [--timeout seconds] [--json] | cancel <id> | read | shot <file> | run <javascript> | at-computer <url> | install | uninstall [--purge] | status | update | browser | open <url> | chrome (the user's own Chrome: then add --chrome to ask, open, read, shot, run, browser)");
   process.exit(1);
 }
 

@@ -58,6 +58,8 @@ For a step that only works at the computer: `nod at-computer <url>` opens the pa
 
 Without a browser tool: `nod read` prints a page's text, `nod shot <file.jpg>` takes a picture, `nod run "<javascript>"` runs in the page; with several tabs add `--match`.
 
+**In your own Chrome.** `nod chrome` prints how to add the nod extension to the Chrome you use every day (once, on the computer: `chrome://extensions`, Developer mode, Load unpacked). After that `--chrome` on `ask`, `open`, `read`, `shot`, `run` and `browser` works there, with the logins it already has. nod can see and use only tabs it opened itself and tabs the agent named with `--match`; it cannot list your other tabs or read the browser's cookies. If the extension is in several Chrome profiles, the first one that connects is used. To take it out, remove it at `chrome://extensions`.
+
 Other commands: `nod saved`, `forget <site|--all>`, `nod status`, `cancel <id>`, `open <url>`, `update`, `uninstall` (`--purge` also deletes the browser profile with its logins).
 
 ## What the user can do from the phone

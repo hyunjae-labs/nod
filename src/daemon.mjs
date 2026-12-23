@@ -3,20 +3,20 @@
 // One process per user, started at logon (launchd / Task Scheduler / systemd --user). Two servers on 127.0.0.1: the
 // phone's (the only one the tunnel reaches) and the agent's /api on its own port, with the token in control.json.
 import { createServer } from "node:http";
-import { readFileSync, writeFileSync, appendFileSync, mkdirSync, renameSync, chmodSync, statSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, renameSync, chmodSync, statSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { acceptUpgrade } from "./ws.mjs";
 import { K, newKey } from "./keys.mjs";
-import { Browser, writeExtension } from "./browser.mjs";
+import { Browser, UsersChrome, writeExtension } from "./browser.mjs";
 import { Bridge } from "./bridge.mjs";
 import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.4.3";
+export const VERSION = "2.5.0";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -50,7 +50,7 @@ function writePrivate(path, text) {
 const SESSIONS_FILE = join(DIR, "sessions.json");
 const sessions = new Map(); // id -> session
 function saveSessions() {
-  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }) => ({ key, id, tab, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }));
+  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, chrome, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }) => ({ key, id, tab, chrome, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }));
   writePrivate(SESSIONS_FILE, JSON.stringify(out));
 }
 async function loadSessions() {
@@ -74,6 +74,24 @@ const browser = new Browser(DIR, {
   // A Linux computer without a screen (a server) can only run it without a window.
   headless: !!process.env.NOD_HEADLESS || (process.platform === "linux" && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY),
 });
+// The user's own Chrome (--chrome), a second way in beside nod's browser. Exists from the first `nod chrome` on.
+const CHROME_EXT = join(DIR, "chrome-extension"), CHROME_AT = join(DIR, "chrome-extension.json");
+let chrome = null;
+async function wayToChrome() {
+  if (chrome) return chrome;
+  const was = (() => { try { return JSON.parse(readFileSync(CHROME_AT, "utf8")); } catch { return {}; } })();
+  const b = new Bridge({ users: true, ports: was.port ? [was.port, 0] : [0], secret: was.secret, version: JSON.parse(readFileSync(join(HERE, "../extension/manifest.json"), "utf8")).version });
+  b.renew = () => writeExtension(CHROME_EXT, b);
+  await b.start();
+  writePrivate(CHROME_AT, JSON.stringify({ port: b.port, secret: b.secret }));
+  writeExtension(CHROME_EXT, b);
+  return (chrome = new UsersChrome(DIR, { bridge: b }));
+}
+const browserOf = (s) => {
+  if (!s.chrome) return browser;
+  if (!chrome) throw new Error("NO_CHROME");
+  return chrome;
+};
 const vault = new Vault(DIR);
 let tunnel = null;
 const control = { token: randomBytes(24).toString("base64url"), port: 0, pid: process.pid, version: VERSION };
@@ -84,9 +102,16 @@ const isWeb = (u) => { try { return /^https?:$/.test(new URL(u).protocol); } cat
 const origin = (u) => { try { return new URL(u).origin; } catch { return "?"; } };
 
 // Only web pages can be handed to a phone: never file://, chrome:// (settings, saved passwords) or the like.
-async function pickTab({ tab, match, open }) {
+async function pickTab({ tab, match, open, chrome: users }) {
+  const browser = browserOf({ chrome: users });
   if (open) { if (!isWeb(open)) throw new Error("BAD_URL"); return browser.open(open); }
   const tabs = (await browser.tabs()).filter((t) => isWeb(t.url));
+  // In the user's Chrome nod knows only the tabs it works in: the extension looks for the one that is meant.
+  if (users && (tab || match) && !tabs.some((t) => t.id === tab)) {
+    const fit = await browser.adopt(tab ? { id: tab } : { match: String(match) });
+    if (fit.length > 1) throw Object.assign(new Error("WHICH_TAB"), { tabs: fit });
+    return fit[0] || null;
+  }
   if (tab) return tabs.find((t) => t.id === tab) || null;
   if (match) {
     const m = String(match).toLowerCase();
@@ -174,7 +199,7 @@ function answer(s, ok, text) {
 
 async function tabOf(s) {
   if (s.cdp && !s.cdp.closed) return s.cdp;
-  const cdp = await browser.attach(s.tab);
+  const cdp = await browserOf(s).attach(s.tab);
   s.cdp = cdp;
   cdp.on("Page.screencastFrame", (f) => onFrame(s, f).catch(() => {}));
   cdp.on("Page.javascriptDialogOpening", (d) => onDialog(s, cdp, d));
@@ -412,7 +437,7 @@ async function look(s) {
 
 // "Log in with ..." often opens its own window. Follow the window this tab opened, and come back when it closes.
 async function followWindows(s) {
-  const all = await browser.targets();
+  const all = await browserOf(s).targets();
   const child = all.find((t) => t.openerId === s.tab && t.targetId !== s.tab && (isWeb(t.url) || t.url === "about:blank") && !(s.seen ||= []).includes(t.targetId));
   let to = null;
   if (child) { s.seen.push(child.targetId); (s.back ||= []).push(s.tab); to = child.targetId; }
@@ -441,9 +466,9 @@ async function reopen(s) {
   s.cdp = null;
   s.live = false;
   // Close the stuck tab first: a new tab on the same site could otherwise land in the same hung renderer.
-  await fetch(`http://127.0.0.1:${browser.port}/json/close/${s.tab}`).catch(() => {});
+  await fetch(`http://127.0.0.1:${browserOf(s).port}/json/close/${s.tab}`).catch(() => {});
   await sleep(500);
-  s.tab = (await browser.open(url, true)).id;
+  s.tab = (await browserOf(s).open(url, true)).id;
   saveSessions();
   s.forcedScreen = false;
   s.acted = false;
@@ -542,7 +567,7 @@ async function hit(s, t, x, y) {
       if (!info) { // a frame from another site runs in its own process
         s.frames ||= new Map();
         ft = s.frames.get(frameId);
-        if (!ft || ft.closed) { ft = await browser.attach(frameId); s.frames.set(frameId, ft); }
+        if (!ft || ft.closed) { ft = await browserOf(s).attach(frameId); s.frames.set(frameId, ft); }
         info = await ft.eval(HIT_JS(x, y), 3000);
       }
       at = { t: ft, frameId, info };
@@ -885,6 +910,7 @@ async function api(req, res, url) {
       version: VERSION, pid: process.pid, tunnel: tunnel ? { ready: tunnel.ready, url: tunnel.ready ? tunnel.url : null, protocol: tunnel.protocol, problem: tunnel.ready ? null : tunnel.lastError || null } : "off",
       // Starting it, or fetching it the first time, can take a while: said, not waited for.
       browser: await Promise.race([browser.version().then((v) => v.Browser).catch((e) => "error: " + e.message), sleep(2500).then(() => "starting")]),
+      chrome: chrome ? ((await chrome.bridge.answers()) ? "connected" : "not connected") : null,
       sessions: [...sessions.values()].filter(alive).map((s) => ({ id: s.id, host: s.site?.host, opened: !!s.opened, phone: !!s.phone?.open })),
     });
   }
@@ -900,7 +926,14 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true });
   }
   if (byHand && url.pathname !== "/api/status" && url.pathname !== "/api/wait") return json(res, 409, { error: "at-computer" });
+  // The folder of the extension for the user's own Chrome, and whether Chrome has it.
+  if (url.pathname === "/api/chrome" && req.method === "POST") {
+    if (process.env.NOD_BROWSER) return json(res, 503, { error: "browser" });
+    const c = await wayToChrome();
+    return json(res, 200, { dir: CHROME_EXT, connected: await c.start().then(() => true, () => false) });
+  }
   if (url.pathname === "/api/cdp") {
+    const browser = browserOf({ chrome: url.searchParams.has("chrome") });
     await browser.start();
     return json(res, 200, { port: browser.port, ws: (await browser.version()).webSocketDebuggerUrl });
   }
@@ -908,9 +941,9 @@ async function api(req, res, url) {
   if (url.pathname === "/api/page" && req.method === "POST") {
     const b = await body(req);
     let tab;
-    try { tab = await pickTab({ match: b.match, tab: b.tab }); } catch (e) { return json(res, 503, { error: e.message === "WHICH_TAB" ? "which-tab" : "browser", tabs: e.tabs }); }
-    if (!tab) return json(res, 404, { error: "no-tab" });
-    const t = await browser.attach(tab.id);
+    try { tab = await pickTab({ match: b.match, tab: b.tab, chrome: b.chrome }); } catch (e) { return json(res, 503, { error: { WHICH_TAB: "which-tab", NO_CHROME: "no-chrome" }[e.message] || "browser", tabs: e.tabs }); }
+    if (!tab) return json(res, 404, { error: b.chrome ? "no-tab-chrome" : "no-tab" });
+    const t = await browserOf(b).attach(tab.id);
     try {
       // A tab behind another one is not drawn, and some sites then never finish opening the next page.
       // That looks like a site that refuses us, so the tab comes to the front.
@@ -933,6 +966,7 @@ async function api(req, res, url) {
   if (url.pathname === "/api/open" && req.method === "POST") {
     const b = await body(req);
     if (!isWeb(b.url)) return json(res, 400, { error: "bad-url" });
+    const browser = browserOf(b);
     const tab = await browser.open(b.url);
     await fetch(`http://127.0.0.1:${browser.port}/json/activate/${tab.id}`).catch(() => {});
     return json(res, 200, tab);
@@ -940,14 +974,15 @@ async function api(req, res, url) {
   if (url.pathname === "/api/ask" && req.method === "POST") {
     const b = await body(req);
     let tab;
-    try { tab = await pickTab(b); } catch (e) { return json(res, 503, { error: { NO_BROWSER: "no-browser", BAD_URL: "bad-url", WHICH_TAB: "which-tab" }[e.message] || "browser", tabs: e.tabs }); }
-    if (!tab) return json(res, 404, { error: "no-tab" });
+    try { tab = await pickTab(b); } catch (e) { return json(res, 503, { error: { NO_BROWSER: "no-browser", BAD_URL: "bad-url", WHICH_TAB: "which-tab", NO_CHROME: "no-chrome" }[e.message] || "browser", tabs: e.tabs }); }
+    if (!tab) return json(res, 404, { error: b.chrome ? "no-tab-chrome" : "no-tab" });
+    const browser = browserOf(b);
     // First with the login the user chose to keep; a link only for what is left. One at a time per tab.
     await signing.get(tab.id);
     let mine = null, got = "";
     const handed = () => [...sessions.values()].find((x) => alive(x) && (x.tab === tab.id || x.back?.includes(tab.id)));
     if (!b.noSaved && vault.any && !handed()) {
-      mine = { tab: tab.id, seen: [], waiters: [], done: false, site: { url: tab.url } };
+      mine = { tab: tab.id, chrome: b.chrome || undefined, seen: [], waiters: [], done: false, site: { url: tab.url } };
       const job = signIn(mine).catch((e) => (log("sign-in failed: " + e.message), ""));
       signing.set(tab.id, job);
       got = await job.finally(() => signing.delete(tab.id));
@@ -970,7 +1005,7 @@ async function api(req, res, url) {
     const seen = (await browser.targets().catch(() => [])).filter((x) => x.openerId === tab.id).map((x) => x.targetId); // windows opened earlier are not the login's
     const key = newKey();
     const k = await K.derive(key);
-    const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, site: { url: tab.url }, auto: got === "rest" });
+    const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, chrome: b.chrome || undefined, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, site: { url: tab.url }, auto: got === "rest" });
     sessions.set(s.id, s);
     const base = s.base = base0;
     saveSessions();
@@ -1026,6 +1061,7 @@ const apiServer = createServer((req, res) => {
   try { url = new URL(req.url, "http://x"); } catch { res.writeHead(400); return res.end(); }
   if (req.headers.host !== `127.0.0.1:${control.port}`) { res.writeHead(421); return res.end(); }
   api(req, res, url).catch((e) => {
+    if (e.message === "NO_CHROME") return json(res, 503, { error: "no-chrome" });
     log("api error " + e.message);
     try { json(res, 500, { error: "internal" }); } catch {}
   });
@@ -1050,6 +1086,7 @@ async function main() {
     try { await bridge.start(); writePrivate(join(DIR, "extension.json"), JSON.stringify({ port: bridge.port, secret: bridge.secret })); }
     catch (e) { log("no way to the extension: " + e.message); browser.bridge = null; }
   }
+  if (existsSync(CHROME_AT) && !process.env.NOD_BROWSER) await wayToChrome().catch((e) => log("no way to the user's Chrome: " + e.message));
   phonePort = await listen(phoneServer, [+process.env.NOD_PORT || 47380, 0]);
   control.port = await listen(apiServer, [0]);
   writePrivate(join(DIR, "control.json"), JSON.stringify(control));

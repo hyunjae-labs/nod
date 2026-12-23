@@ -1,6 +1,8 @@
 // The hands of nod in its browser. It carries DevTools commands between the nod program on this computer and
-// the tabs nod opened itself (and the windows those open). The user's other tabs are never listed, read or touched.
+// the tabs nod opened itself (and the windows those open). In the user's own Chrome also a tab the agent named by a part
+// of its address or title ("adopt"). The user's other tabs are never listed, read or touched.
 const NOD = ""; // nod writes its address here
+const USERS = false; // nod writes true into the copy that the user puts into their own Chrome
 let ws = null, trying = false;
 const mine = new Set();      // tab ids
 const on = new Map();        // tab id -> attaching/attached promise
@@ -18,7 +20,7 @@ async function connect() {
     if (await new Promise((r) => { w.onopen = () => r(true); w.onerror = w.onclose = () => r(false); })) {
       ws = w;
       w.onmessage = (m) => handle(JSON.parse(m.data));
-      w.onclose = () => { if (ws === w) ws = null; for (const t of [...on.keys()]) release(t); setTimeout(connect, 1000); };
+      w.onclose = (e) => { if (ws === w) ws = null; for (const t of [...on.keys()]) release(t); setTimeout(connect, e.code === 4001 ? 20000 : 1000); }; // 4001: another profile of this Chrome has the place
       say({ hello: { version: chrome.runtime.getManifest().version, agent: navigator.userAgent } });
     }
   } finally { trying = false; }
@@ -49,6 +51,9 @@ async function where(target) {
   if (kids.has(target)) return kids.get(target);
   throw new Error("NO_TARGET");
 }
+
+// In the user's Chrome a command may reach one tab, never what belongs to the whole browser (every site's logins).
+const WHOLE = /^(Network\.(\w*Cookies?|clearBrowser\w+)|Storage\.\w+|Browser\.\w+|Target\.(?!setAutoAttach)\w+)$/;
 
 const DEEP = { autoAttach: true, waitForDebuggerOnStart: false, flatten: true };
 function hold(tabId) {
@@ -106,10 +111,19 @@ const DO = {
     const p = await page(tab.id);
     return { ...p, url: p.url || url };
   },
+  // The user's Chrome: the tab the agent asked for. Only tabs that fit are ever named to nod; one that fits alone is taken.
+  async adopt({ match, id }) {
+    if (!USERS) throw new Error("NOT_HERE");
+    const text = String(match || "").toLowerCase();
+    if (!text && !id) return { tabs: [] };
+    const fit = (await chrome.debugger.getTargets()).filter((t) => t.type === "page" && t.tabId && /^https?:/.test(t.url) && (id ? t.id === id : (t.url + " " + t.title).toLowerCase().includes(text)));
+    if (fit.length === 1) { mine.add(fit[0].tabId); keep(); }
+    return { tabs: fit.map((t) => ({ id: t.id, url: t.url, title: t.title })) };
+  },
   async close({ target }) {
     const { tabId } = await where(target);
     // A page stuck in a loop keeps its process, and the next tab of the same site would land in it: end that one first.
-    if (on.has(tabId)) {
+    if (on.has(tabId) && !USERS) { // the user's own tabs of that site may share the process
       const cmd = (m, p, ms) => Promise.race([chrome.debugger.sendCommand({ tabId }, m, p).then(() => true, () => true), new Promise((r) => setTimeout(r, ms, false))]);
       if (!(await cmd("Runtime.evaluate", { expression: "1" }, 1500))) await cmd("Page.crash", {}, 1000);
     }
@@ -119,7 +133,7 @@ const DO = {
   async activate({ target }) { await chrome.tabs.update((await where(target)).tabId, { active: true }); return {}; },
   async attach({ target }) { const w = await where(target); if (!w.sessionId) idOf.set(w.tabId, target); await hold(w.tabId); return {}; },
   async detach({ target }) { const w = await where(target); if (!w.sessionId) release(w.tabId); return {}; },
-  async cmd({ target, method, params }) { const w = await where(target); await hold(w.tabId); return chrome.debugger.sendCommand(w, method, params || {}); },
+  async cmd({ target, method, params }) { if (USERS && WHOLE.test(method)) throw new Error("NOT_IN_USERS_CHROME"); const w = await where(target); await hold(w.tabId); return chrome.debugger.sendCommand(w, method, params || {}); },
 };
 async function handle(m) {
   try { say({ n: m.n, result: (await DO[m.op](m)) || {} }); } catch (e) {

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "nod",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "The hands of nod in its own browser.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwrxDLTgjoI22IxKj5O1zbDleHxPb3T5tpV6qq58IB2j24bm+MBpPQ6TsbjN6lUW/JJypzo5gqB8DrYO1fRJfE8WWHhm5zFzaypmKYADgaseauL3notuq0FBP7yOx1oSxIkUkigvrz5gycIJ1O57h86ySg1V+rLocYsnjC3m1upTIKvQVj78nHR6trgDqS+T3y7IGw7R+inirKKubqxbnLemXeyle8cb/JE7UBSMaELOxcZl8GyT0nSabUslXOhUstoI4iD3Ryrbl/XcDxEzgCzZg2XrXeUpmhJgpvfpC2wB4wpSlactPwPl+2HhuQCw2VZuX9qQVkv6C7qmZUdoTIwIDAQAB",
   "minimum_chrome_version": "125",

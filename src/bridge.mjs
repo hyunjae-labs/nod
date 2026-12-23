@@ -8,7 +8,8 @@ export const EXTENSION_ID = "afcidfninglcdgofbghkpblalaenanop"; // follows from 
 const BIG = 64 * 1024 * 1024; // pictures of the page come through here
 
 export class Bridge {
-  constructor({ ports = [0], id = EXTENSION_ID, version = null, secret = null } = {}) {
+  constructor({ ports = [0], id = EXTENSION_ID, version = null, secret = null, users = false } = {}) {
+    this.users = users; // the extension in the user's own Chrome, which may have it in several profiles: the first one stays
     this.secret = secret || randomBytes(18).toString("base64url");
     this.version = version; // of the extension files on this computer
     this.kids = new Map(); // frame of another site -> { info, parent }
@@ -45,10 +46,13 @@ export class Bridge {
     return new Promise((r) => { const t = setTimeout(() => r(false), ms); this.waiters.push(() => { clearTimeout(t); r(true); }); });
   }
   onExtension(c) {
+    if (this.users && this.ext && Date.now() - this.heard < 45000) return c.close(4001);
     this.ext?.close();
     this.ext = c;
     this.okAt = 0;
+    this.heard = Date.now();
     c.on("message", (t) => {
+      this.heard = Date.now();
       const m = JSON.parse(t);
       if (m.hello) {
         this.about = m.hello;

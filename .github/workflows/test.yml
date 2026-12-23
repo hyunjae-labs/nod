@@ -57,6 +57,9 @@ jobs:
       - name: sites and attacks
         if: always()
         run: node test/pages.mjs
+      - name: the user's own Chrome
+        if: always()
+        run: node test/chrome.mjs
       - name: every kind of step
         if: always()
         run: node test/coverage.mjs && node test/alert.mjs && node test/language.mjs
