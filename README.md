@@ -2,7 +2,7 @@
 
 **Claude gets stuck. You give the nod.**
 
-When an AI agent working in a browser needs a person (a login, a one-time code, a CAPTCHA, a payment window), it sends the user a link. The user opens it on their phone, does that one step, and the agent carries on in the same tab. Works on macOS and Linux (Windows: being checked), without admin rights, accounts or open ports. It is the last resort, not a shortcut: whatever the agent knows or was allowed to do, it does itself, and only what exists with the user alone goes to the phone.
+When an AI agent working in a browser needs a person (a login, a one-time code, a CAPTCHA, a payment window), it sends the user a link. The user opens it on their phone, does that one step, and the agent carries on in the same tab. Works on macOS, Windows and Linux, without admin rights, accounts or open ports. It is the last resort, not a shortcut: whatever the agent knows or was allowed to do, it does itself, and only what exists with the user alone goes to the phone.
 
 ## Install
 
@@ -60,7 +60,7 @@ Without a browser tool: `nod read` prints a page's text, `nod shot <file.jpg>` t
 
 **In Aside or ego lite.** Nothing to set up: `--aside` or `--ego` on `ask`, `open`, `read`, `shot`, `run` and `close` works in that browser, with the logins it already has (`--profile <name>` picks another profile of ego lite). nod uses the command-line tool each of them brings along. It sees only tabs it opened itself and tabs the agent named; what is typed on the phone goes to the page over a local address with a random key and never becomes part of a script or of what the tool keeps. Aside answers a site's yes/no window with yes by itself; the phone then shows what was asked.
 
-**In your own Chrome.** `nod chrome` prints how to add the nod extension to the Chrome you use every day (once, on the computer: `chrome://extensions`, Developer mode, Load unpacked). After that `--chrome` on `ask`, `open`, `read`, `shot`, `run`, `close` and `browser` works there, with the logins it already has. nod can see and use only tabs it opened itself and tabs the agent named with `--match`; it cannot list your other tabs or read the browser's cookies. If the extension is in several Chrome profiles, the first one that connects is used. To take it out, remove it at `chrome://extensions`.
+**In your own Chrome.** `nod chrome` prints how to add the nod extension to the Chrome you use every day (once, on the computer: `chrome://extensions`, Developer mode, Load unpacked). Microsoft Edge works the same way, at `edge://extensions`. After that `--chrome` on `ask`, `open`, `read`, `shot`, `run`, `close` and `browser` works there, with the logins it already has. nod can see and use only tabs it opened itself and tabs the agent named with `--match`; it cannot list your other tabs or read the browser's cookies. If the extension is in several Chrome profiles, the first one that connects is used. To take it out, remove it at `chrome://extensions`.
 
 Other commands: `nod saved`, `forget <site|--all>`, `nod status`, `cancel <id>`, `open <url>`, `update`, `uninstall` (`--purge` also deletes the browser profile with its logins).
 

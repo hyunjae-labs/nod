@@ -109,7 +109,7 @@ A browser the user already uses can be handed over too, with the logins it alrea
 | Browser | Setup | Flag |
 |---|---|---|
 | Aside, ego lite | None. nod uses the tool each of them brings along | `--aside`, `--ego` |
-| Chrome | The nod extension, once (below) | `--chrome` |
+| Chrome or Edge | The nod extension, once (below) | `--chrome` |
 
 - `nod open <url> --aside` opens a tab there. `nod read`, `shot`, `run`, `ask` and `close` take the flag too (`browser` only `--chrome`).
 - For a tab that is already open: `nod ask --aside --match <part of its address or title> ...`. If several fit, nod names only those; choose with `--tab <id>`.
@@ -130,7 +130,7 @@ A browser the user already uses can be handed over too, with the logins it alrea
 **Chrome:**
 - While you work in a tab, Chrome shows a bar that nod is debugging it. That is normal.
 
-**Setting it up** (once; only when the user wants it, or agrees when you offer it because their logins are needed): run `nod chrome`. It prints the folder and the three steps at `chrome://extensions`. They have to be done on the computer, in the Chrome profile whose logins are to be used: do them yourself if you can control the screen and the user agreed, otherwise the user does. If they are away from the computer, use nod's own browser for now. `nod chrome` says "connected" when it worked. Updates of nod reach the extension by themselves.
+**Setting it up** (once; only when the user wants it, or agrees when you offer it because their logins are needed): run `nod chrome`. It prints the folder and the three steps at `chrome://extensions` (Edge: `edge://extensions`). They have to be done on the computer, in the Chrome profile whose logins are to be used: do them yourself if you can control the screen and the user agreed, otherwise the user does. If they are away from the computer, use nod's own browser for now. `nod chrome` says "connected" when it worked. Updates of nod reach the extension by themselves.
 
 "The user's Chrome does not answer": Chrome is closed. Open it on this computer (macOS `open -g -a "Google Chrome"`), wait half a minute, try again.
 
