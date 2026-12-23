@@ -136,6 +136,19 @@ await t("5 에이전트가 돌아오기 전에 넣다 만 비밀번호를 지움
 await t("5 넘겨받는 동안 브라우저 주소를 주지 않음", "/form", async ({ card }) => {
   await card(); const r = await api("/api/cdp"); if (r.status === 200) return "/api/cdp 가 주소를 줌";
 });
+await t("화면 보기에서 입력창으로, 옮겨 간 페이지에서 앞 페이지로 돌아옴", "/form", async ({ p, page, card }) => {
+  await card(); await p.click("#card-screen"); await until(() => vis(p, "s-screen"));
+  if (await vis(p, "screen-back")) return "에이전트가 연 첫 페이지보다 앞으로 갈 수 있음";
+  await p.click("#screen-card", { timeout: 5000 }); await card();
+  await p.click("#card-screen"); await until(() => vis(p, "s-screen"));
+  const first = page.url(); await page.evaluate(() => { location.href = "/pics"; });
+  if (!(await until(() => vis(p, "screen-back"), 10000))) return "이전 페이지 단추가 없음";
+  if (await vis(p, "screen-card")) return "입력창으로 못 하는 페이지에 단추가 있음";
+  await p.click("#screen-back");
+  if (!(await until(() => page.url() === first, 8000))) return "앞 페이지로 안 감 " + page.url();
+  if (!(await until(async () => !(await vis(p, "screen-back")) && (await vis(p, "screen-card")), 8000))) return "단추가 안 바뀜";
+  await p.click("#screen-card"); await card();
+});
 await t("6 '못 하겠어요'는 성공이 아님", "/form", async ({ p, card, wait }) => {
   await card(); const w = wait(); await p.click("#card-screen"); await until(() => vis(p, "s-screen"));
   if (!(await vis(p, "screen-cant"))) return "단추가 없음";

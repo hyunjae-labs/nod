@@ -30,11 +30,12 @@ const site = createServer((q, r) => {
   if (u.pathname === "/code") return html("인증번호", `<form action=/all><label for=c>인증번호</label><input id=c name=v autocomplete=one-time-code inputmode=numeric><button>확인</button></form>`);
   if (u.pathname === "/all") { got.code = v; got.member = member; return html("여러 가지", `<input type=file id=f ${at(60)} onchange="fetch('/file?v='+encodeURIComponent([...this.files].map((x)=>x.name+x.size+x.type).join()))">
     <button ${at(110)} onclick="window.open('/popup')">새 창 로그인</button><button ${at(160)} onclick="fetch('/ask?v='+confirm('보낼까요?'))">물어보기</button>
-    <iframe src="http://localhost:${site.address().port}/frame" ${at(210, "border:0")}></iframe><input id=t autocomplete=off ${at(260)}><button ${at(310)} onclick="location.href='/done?v='+encodeURIComponent(t.value)">다음</button><script>onmessage=(e)=>{document.title=e.data}</script>`); }
+    <iframe src="http://localhost:${site.address().port}/frame" ${at(210, "border:0")}></iframe><input id=t autocomplete=off ${at(260)}><button ${at(310)} onclick="location.href='/done?v='+encodeURIComponent(t.value)">다음</button><button ${at(310, "left:240px;width:100px")} onclick="location.href='/more'">안내 보기</button><script>onmessage=(e)=>{document.title=e.data}</script>`); }
   if (u.pathname === "/frame") { r.setHeader("content-type", "text/html; charset=utf-8"); return r.end(`<body style="margin:0"><input id=card autocomplete=off style="position:absolute;left:0;top:0;width:180px;height:30px" oninput="fetch('/card?v='+encodeURIComponent(this.value))">`); }
   if (u.pathname === "/popup") return html("로그인 창", `<form action=/login method=post><label for=i>아이디</label><input id=i name=i autocomplete=username><label for=p>비밀번호</label><input type=password id=p name=p><button>로그인</button></form>`);
   if (u.pathname === "/login") { let b = ""; q.on("data", (d) => (b += d)); return q.on("end", () => { got.login = decodeURIComponent(b); html("됐어요", "<script>opener&&opener.postMessage('로그인됨','*');setTimeout(()=>close(),500)</script>"); }); }
   if (/^\/(file|ask|card)$/.test(u.pathname)) { got[u.pathname.slice(1)] = v; return r.end(); }
+  if (u.pathname === "/more") { got.more = true; return html("안내", `<select ${at(60)}><option>하나<option>둘</select><p style="margin-top:80px">${"이용 안내를 읽어 주세요. 예약은 다음 화면에서 이어집니다. ".repeat(12)}</p>`); }
   if (u.pathname === "/done") { got.done = v; return html("완료", "<h1>환영합니다</h1>"); }
   if (u.pathname === "/private") return html("내 비밀 메일", "아무에게도 안 보여야 함");
   r.writeHead(404); r.end();
@@ -117,8 +118,13 @@ try {
   await tap(60, 278);
   check("창이 닫힌 뒤 원래 화면의 칸을 누르면 키보드가 열림", await typing());
   await phone.keyboard.type("한글7k"); await sleep(500);
+  await tap(290, 328);
+  const there = await until(() => phone.isVisible("#screen-back")); await sleep(500);
+  await phone.click("#screen-back", { timeout: 3000 }).catch(() => {});
+  check("다른 페이지로 갔다가 이전 페이지로 돌아옴", there && got.more && (await until(async () => !(await phone.isVisible("#screen-back")))) && (await sleep(2500), await phone.isVisible("#s-screen")));
+  await tap(60, 278); await typing(); await phone.keyboard.type("!"); await sleep(500);
   await tap(100, 328);
-  check("화면을 눌러 쓴 글자가 들어감", await until(() => got.done !== undefined) && got.done === "한글7k", got.done);
+  check("화면을 눌러 쓴 글자가 들어감", await until(() => got.done !== undefined) && /^(한글7k)?!$/.test(got.done), got.done);
   await sleep(1200);
   if (!(await phone.isVisible("#s-done"))) for (const b of await phone.$$("button")) if ((await b.isVisible()) && /다 했/.test(await b.innerText())) { await b.click(); break; }
   const w = await waiting;

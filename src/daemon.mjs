@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.6.1";
+export const VERSION = "2.6.2";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -275,9 +275,10 @@ async function readState(s) {
   st.proof = st.few && st.words.some((w) => !s.before?.includes(w));
   if (st.approve) s.had = s.acted = true; // the person acts in another app; what follows is watched for
   if (!st.empty) s.unsure = false;
+  st.card = !!s.forcedScreen && /^(login|otp|form)$/.test(st.step); // the way back to nod's own fields
   if (s.forcedScreen || (st.empty && (s.unsure || !(s.had && s.acted)))) st.step = "screen";
   s.kinds = Object.fromEntries(st.fields.map((f) => [f.fid, f]));
-  st.sig = JSON.stringify([st.url, st.step, st.empty, st.alert, st.approve, st.blocked, st.fields.map((f) => [f.fid, f.label, f.kind]), !!s.unsure]);
+  st.sig = JSON.stringify([st.url, st.step, st.empty, st.alert, st.approve, st.blocked, st.fields.map((f) => [f.fid, f.label, f.kind]), !!s.unsure, st.card]);
   return st;
 }
 
@@ -292,9 +293,19 @@ async function show(s, st, extra = {}) {
   const moved = s.hostShown && s.hostShown !== st.host ? st.host : "";
   s.hostShown = st.host;
   if (st.step === "screen") await startLive(s); else await stopLive(s);
+  view.back = !!(await earlier(s)) && !!s.live;
   await push(s, { t: "state", ...view, moved, alert: s.said || st.alert, why: s.why, ...extra });
   s.said = "";
   if (s.live) await places(s);
+}
+
+// The page before this one in the tab, but never further back than where the link began: that is the agent's work.
+async function earlier(s) {
+  const h = await s.cdp?.send("Page.getNavigationHistory", {}, 2000).catch(() => null);
+  if (!h?.entries) return null;
+  if (s.began?.tab !== s.tab) s.began = { tab: s.tab, at: h.currentIndex };
+  const e = h.currentIndex > s.began.at && h.entries[h.currentIndex - 1];
+  return e && isWeb(e.url) ? e : null;
 }
 
 async function places(s) {
@@ -681,6 +692,16 @@ async function handle(s, m) {
     case "screen":
       s.forcedScreen = true;
       return show(s, await readState(s));
+    case "card":
+      s.forcedScreen = false;
+      return show(s, await readState(s));
+    case "back": {
+      const e = s.live && (await earlier(s));
+      if (!e) return;
+      acted(s);
+      s.acted = s.had = false; // going back is no sign of being done, whatever that page looks like
+      return t.send("Page.navigateToHistoryEntry", { entryId: e.id }, 5000);
+    }
     case "tap": {
       if (!s.live) return;
       const [x, y] = point(s, m), h = await hit(s, t, x, y);
