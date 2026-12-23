@@ -137,7 +137,9 @@ await t("5 넘겨받는 동안 브라우저 주소를 주지 않음", "/form", a
   await card(); const r = await api("/api/cdp"); if (r.status === 200) return "/api/cdp 가 주소를 줌";
 });
 await t("화면 보기에서 입력창으로, 옮겨 간 페이지에서 앞 페이지로 돌아옴", "/form", async ({ p, page, card }) => {
-  await card(); await p.click("#card-screen"); await until(() => vis(p, "s-screen"));
+  const mid = async (id) => { const b = await p.locator("#" + id).boundingBox(); return b.y + b.height / 2; };
+  await card(); const there = await mid("card-screen"); await p.click("#card-screen"); await until(() => vis(p, "screen-card")); await sleep(500);
+  const back = await mid("screen-card"); if (Math.abs(back - there) > 6) return `오가는 단추의 자리가 다름 ${there} ${back}`;
   if (await vis(p, "screen-back")) return "에이전트가 연 첫 페이지보다 앞으로 갈 수 있음";
   await p.click("#screen-card", { timeout: 5000 }); await card();
   await p.click("#card-screen"); await until(() => vis(p, "s-screen"));
