@@ -60,6 +60,9 @@ jobs:
       - name: the user's own Chrome
         if: always()
         run: node test/chrome.mjs
+      - name: login windows that close by themselves
+        if: always()
+        run: node test/popup.mjs && E2E_AT=chrome node test/popup.mjs
       - name: every kind of step
         if: always()
         run: node test/coverage.mjs && node test/alert.mjs && node test/language.mjs

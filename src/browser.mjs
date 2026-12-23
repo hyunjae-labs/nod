@@ -239,6 +239,12 @@ export class Browser extends EventEmitter {
     return (await this.root.send("Target.getTargets", {}, 3000)).targetInfos.filter((t) => t.type === "page");
   }
 
+  // The same list without ever starting the browser: null when it is not running or does not answer.
+  async openNow() {
+    if (this.bridge && !this.older ? !this.bridge.ext : !this.port || !(await answers(this.port))) return null;
+    return Promise.race([this.targets().catch(() => null), sleep(5000).then(() => null)]);
+  }
+
   async attach(targetId) {
     await this.start();
     const ws = new WebSocket(`ws://127.0.0.1:${this.port}/devtools/page/${targetId}`);

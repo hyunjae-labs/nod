@@ -223,6 +223,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "다음부터 이 사이트는 자동으로 로그인해요.": "Next time this site signs in automatically.",
     "{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.": "{0} · finished at {1}. If you got a new link, open that one.",
     "그 페이지가 닫혔어요": "That page was closed",
+    "로그인 창이 닫혔어요": "The sign-in window closed",
+    "로그인됐는지 Claude가 확인할게요. 이 창은 닫아도 돼요.": "Claude will check whether you are signed in. You can close this page.",
     "컴퓨터가 늦게 답해요. 잠시 뒤 다시 눌러 주세요.": "Your computer is slow to answer. Try again in a moment.",
     "잘 안 됐어요. 한 번 더 눌러 주세요.": "That did not work. Tap once more.",
     "저장된 비밀번호로는 로그인되지 않았어요. 지금 쓰는 비밀번호를 넣어 주세요.": "The saved password did not work. Enter your current password.",
@@ -683,6 +685,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
 
   // ---- messages -----------------------------------------------------------------------------------------------
   function onMessage(m) {
+    if (stop) return; // it has ended, and the page says why
     if (m.t === "state") {
       going = false; finished = false; $("card-go").disabled = false;
       if (m.step === "screen") return screenFor(m);
@@ -705,7 +708,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       return;
     }
     if (m.t === "notice") { const a = live ? $("screen-alert") : $("card-alert"); a.textContent = T(m.text, ...(m.with || [])); a.hidden = false; return; }
-    if (m.t === "end") return m.why === "other-phone" ? end("이미 다른 곳에서 쓰고 있는 링크예요", "처음 연 앱이나 휴대폰에서 이어서 해 주세요.") : end("이 링크는 끝났어요", NEW);
+    if (m.t === "end") return m.why === "window-closed" ? end("로그인 창이 닫혔어요", "로그인됐는지 Claude가 확인할게요. 이 창은 닫아도 돼요.") : m.why === "other-phone" ? end("이미 다른 곳에서 쓰고 있는 링크예요", "처음 연 앱이나 휴대폰에서 이어서 해 주세요.") : end("이 링크는 끝났어요", NEW);
     if (m.t === "done") { finished = true; live = false; $("done-undo").hidden = false; typer.blur(); $("s-done").querySelector(".lead").innerHTML = ["Claude가 이어서 할게요.", "이 창은 닫아도 돼요.", m.kept && "다음부터 이 사이트는 자동으로 로그인해요."].filter(Boolean).map((x) => T(x)).join("<br>"); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", current?.host || m.host || "", new Date().toLocaleTimeString(KO ? "ko-KR" : [], { hour: "numeric", minute: "2-digit" })); return show("s-done"); }
     if (m.t === "error") {
       going = false; $("card-go").disabled = false;

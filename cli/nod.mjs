@@ -186,12 +186,17 @@ Then run nod chrome again.`);
       if (has("--json")) return console.log(JSON.stringify(r.data));
       return console.log(`done: signed in with the login the user saved, so no link is needed and there is nothing to wait for. Look at the page (tab ${r.data.tab.id}, ${r.data.tab.url.split(/[?#]/)[0]}) before you go on. If it is not signed in: nod ask --no-saved.`);
     }
+    if (/^(closed|failed)$/.test(r.data.status)) { // while nod typed the saved login
+      console.log(has("--json") ? JSON.stringify(r.data) : r.data.status === "closed" ? closed(r.data) : "failed: " + WHY["tab-closed"]);
+      process.exit(EXIT[r.data.status]);
+    }
     if (has("--json") && has("--no-wait")) return console.log(JSON.stringify({ status: "waiting", ...r.data }));
     if (has("--json")) { console.log(JSON.stringify({ status: "waiting", ...r.data })); return wait(r.data.id); }
     const { id, link, tab, expiresIn } = r.data;
     if (r.data.tailscale) console.log("(Cloudflare cannot be reached right now, so this link goes through the user's own Tailscale: it opens only while Tailscale is on on their phone. Tell them.)");
     if (r.data.saved === "rest") console.log("(The saved login was typed in already. What is left needs the user: a code, a CAPTCHA, an approval, or a look at the page. Tell them that.)");
     if (r.data.saved === "wrong") console.log("(The site did not take the saved login, so the user has to type it. It will not be tried again until they save a new one. Tell them.)");
+    if (r.data.popup) console.log(`(Another page opened this window: ${short(r.data.popup.url)}. Some sites close such a window by themselves, for example after a minute, and then the link ends. Read "Login windows" in the nod skill before you send it.)`);
     console.log(`Give the user this link (it works on one phone only; it must be opened within ${Math.round(expiresIn / 60)} minutes):`);
     console.log(link);
     console.log(`Page: ${tab.url.split(/[?#]/)[0]}`);
@@ -257,11 +262,14 @@ const WHY = {
   program: "this login needs a security program or certificate on the computer." + TRY,
   passkey: "this login wants a passkey or fingerprint." + TRY,
   camera: "this step needs a camera. Ask the user to do it in the site's own phone app, or by opening the site in their phone's browser." + LAST,
-  "tab-closed": "the page was closed. Open it again and ask again.",
+  "tab-closed": "the page was closed. If another page had opened it (a login window), look at that page first: it may be signed in. Otherwise open it again and ask again.",
   user: "the user says they cannot do this step. Ask them what they saw.",
   agent: "the link was cancelled.",
 };
-const EXIT = { done: 0, expired: 2, unknown: 2, timeout: 4, cancelled: 5, failed: 6, "link-changed": 7 };
+const EXIT = { done: 0, expired: 2, unknown: 2, timeout: 4, cancelled: 5, failed: 6, "link-changed": 7, closed: 8 };
+const short = (u) => u.split(/[?#]/)[0];
+// A login window closes itself when the login worked, and also when the site gives it only so long.
+const closed = (d) => `closed: the login window closed by itself ${d.worked ? "after the user worked in it, as it does when the login worked" : "before the user did anything in it"}. Look first at the page that had opened it (${short(d.from.url)}): nod read --tab ${d.from.id}${d.at ? " --" + d.at : ""}\nSigned in there: go on. Not signed in: the site probably closes that window after a while; read "Login windows" in the nod skill before you ask again.`;
 async function wait(id) {
   const limit = (+opt("--timeout") || 7500) * 1000, t0 = Date.now();
   let d = { status: "timeout" };
@@ -279,6 +287,7 @@ async function wait(id) {
     expired: "expired: the link ended without the user finishing. Ask again if still needed.",
     unknown: "unknown link (it ended more than an hour ago, or the id is wrong).",
     cancelled: "cancelled: " + (WHY[d.reason] || ""),
+    closed: d.status === "closed" && closed(d),
     failed: "failed: " + (WHY[d.reason] || d.reason) + (d.others?.length ? "\nOther ways seen on that page: " + d.others.join(" / ") : ""),
     "link-changed": `the connection got a new address, so the old link no longer works. ${d.tailscale ? "Give the user this one instead (it opens only while Tailscale is on on their phone):" : "Give the user this one instead:"}\n${d.link}\nthen run: nod wait ${id}`,
     timeout: "still waiting after the timeout; the link stays open. Run: nod wait " + id,

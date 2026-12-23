@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.7.5";
+export const VERSION = "2.7.6";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -50,7 +50,7 @@ function writePrivate(path, text) {
 const SESSIONS_FILE = join(DIR, "sessions.json");
 const sessions = new Map(); // id -> session
 function saveSessions() {
-  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, at, profile, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }) => ({ key, id, tab, at, profile, openUrl, loadedAt, back, seen, why, base, device, created, opened, last }));
+  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, created, opened, last }) => ({ key, id, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, created, opened, last }));
   writePrivate(SESSIONS_FILE, JSON.stringify(out));
 }
 async function loadSessions() {
@@ -145,12 +145,14 @@ function alive(s) {
 }
 
 // done: the user finished. cancelled: the user said they cannot, or the agent took the link back. expired: nobody came
-// or came back. failed: the step was not possible (s.reason says why).
+// or came back. closed: the login window closed itself, as it does when the login worked, and also when the site gives
+// it only so long. failed: the step was not possible (s.reason says why).
 function finish(s, status, reason = "") {
   if (s.gone || s.done) return;
   s.done = status;
   s.reason = reason;
   s.doneAt = Date.now();
+  s.worked = !!s.acted;
   s.acted = false;
   clearInterval(s.watch);
   if (s.dialog) answer(s, false);
@@ -356,7 +358,7 @@ const pathIn = (u) => { try { return new URL(u).pathname; } catch { return ""; }
 
 // "done": signed in, no link needed. "rest": something only the person can do is left (a code, a CAPTCHA, an approval).
 // "wrong": the site did not take the login; it is not tried again until the user gives a new one, so an account is
-// never locked by repeated tries. "": nothing was typed. Values are never logged or returned.
+// never locked by repeated tries. "gone": the window closed. "": nothing was typed. Values are never logged or returned.
 async function signIn(s) {
   if (!vault.any) return "";
   let sent = "", at = 0, sig = null, since = 0, before = "", from = "", site = null, userDone = false;
@@ -366,6 +368,7 @@ async function signIn(s) {
     await sleep(250);
     if (s.dialog) return sent ? "rest" : ""; // the site asks something: the person answers
     const st = await readState(s).catch(() => null);
+    if (!st && t.closed && (await browserOf(s).openNow().catch(() => null))?.every((x) => x.targetId !== s.tab)) return "gone";
     if (!st) continue;
     if (st.sig !== sig) { sig = st.sig; since = Date.now(); continue; }
     const still = Date.now() - since, boxes = loginBoxes(st), alert = s.said || (st.alert !== before ? st.alert : "");
@@ -407,6 +410,7 @@ async function signIn(s) {
 // window that opens or closes, a page that stops answering. Every 400 ms just after the user did something, else 2 s.
 function watch(s) {
   clearInterval(s.watch);
+  s.watching = true;
   s.watch = setInterval(() => {
     if (s.looking || s.dialog || s.busy || s.done) return; // goes on without the phone: it is in another app for the approval
     if (Date.now() - (s.actedAt || 0) > 8000 && Date.now() - (s.lookedAt || 0) < 2000) return;
@@ -464,14 +468,23 @@ async function look(s) {
 }
 
 // "Log in with ..." often opens its own window. Follow the window this tab opened, and come back when it closes.
-async function followWindows(s) {
+// True: the tab is another one now, or the link has ended because there is none left.
+const followWindows = (s) => (s.following ||= follow(s).finally(() => { s.following = null; }));
+async function follow(s) {
   const all = await browserOf(s).targets();
   const child = all.find((t) => t.openerId === s.tab && t.targetId !== s.tab && (isWeb(t.url) || t.url === "about:blank") && !(s.seen ||= []).includes(t.targetId));
   let to = null;
   if (child) { s.seen.push(child.targetId); (s.back ||= []).push(s.tab); to = child.targetId; }
   else if (!all.some((t) => t.targetId === s.tab)) {
     while (s.back?.length && !to) { const b = s.back.pop(); if (all.some((t) => t.targetId === b)) to = b; }
-    if (!to) { await push(s, { t: "error", code: "tab-gone" }); finish(s, "failed", "tab-closed"); return true; }
+    if (!to) {
+      const from = all.find((t) => t.targetId === s.opener);
+      if (from) s.from = { id: from.targetId, url: from.url };
+      log(`the tab was closed${from ? "; another page had opened it" : ""}`);
+      await push(s, from && s.acted ? { t: "end", why: "window-closed" } : { t: "error", code: "tab-gone" });
+      finish(s, from ? "closed" : "failed", "tab-closed");
+      return true;
+    }
     s.back0 = true; // the login window closed itself after the user worked in it
   }
   if (!to) return false;
@@ -485,8 +498,42 @@ async function followWindows(s) {
   return true;
 }
 
+// A tab can also close while nobody looks at it: before the phone comes, or just as it comes. Without this the agent
+// waited on for a link that could no longer be used. Two looks in a row, so that one odd answer ends nothing.
+async function stillOpen(s) {
+  const all = await browserOf(s).openNow();
+  if (!all || s.watching || s.done) return;
+  if (all.some((t) => t.targetId === s.tab)) { s.missed = 0; return; }
+  // The extension in the user's browser forgets its tabs when it is loaded anew; the tab itself may well be there.
+  if (s.at && (await browserOf(s).adopt({ id: s.tab }).catch(() => [])).length) return;
+  if ((s.missed = (s.missed || 0) + 1) >= 2) await followWindows(s);
+}
+setInterval(() => {
+  for (const s of sessions.values()) {
+    if (s.watching || s.checking || s.busy || !alive(s)) continue; // watch() looks for itself
+    s.checking = true;
+    stillOpen(s).catch(() => {}).finally(() => { s.checking = false; });
+  }
+}, 1500).unref();
+
+// Something the phone asked for failed because the tab was gone. True when that is taken care of: the link has ended,
+// or the phone goes on in the page that had opened the window. The news of a closing can be ahead of the list of tabs.
+async function lost(s) {
+  const tab = s.tab;
+  for (let i = 0; i < 6; i++) {
+    if (s.done || s.reopening) return true;
+    if (s.tab !== tab || (await followWindows(s).catch(() => false))) {
+      if (!s.done && !s.watching) await sendState(s);
+      return true;
+    }
+    await sleep(250);
+  }
+  return false;
+}
+
 // The tab is stuck: open the same address in a new one and tell the phone what was lost.
-async function reopen(s) {
+const reopen = (s) => { s.reopening = true; return openAnew(s).finally(() => { s.reopening = false; }); };
+async function openAnew(s) {
   log("tab not answering; reopening it");
   const url = s.site?.url, before = s.step;
   if (!isWeb(url)) return;
@@ -844,7 +891,8 @@ function onPhone(conn) {
       }).catch(() => {});
       return;
     }
-    q = q.then(() => message(text)).catch((e) => {
+    q = q.then(() => message(text)).catch(async (e) => {
+      if (s && errCode(e) === "tab-gone" && (await lost(s).catch(() => false))) return;
       log(`phone message failed: ${e.message}`);
       if (!cand) return conn.close(1008);
       if (s) push(s, { t: "error", code: errCode(e) }).catch(() => {});
@@ -995,6 +1043,9 @@ async function api(req, res, url) {
     try { tab = await pickTab(b); } catch (e) { return json(res, 503, why(e, b)); }
     if (!tab) return json(res, 404, { error: "no-tab", at: b.at });
     const browser = browserOf(b);
+    // A window another page opened: it may close by itself, and that page is where to look then.
+    const all = await browser.targets().catch(() => []), opener = all.find((x) => x.targetId === all.find((y) => y.targetId === tab.id)?.openerId);
+    const popup = opener && { id: opener.targetId, url: opener.url };
     // First with the login the user chose to keep; a link only for what is left. One at a time per tab.
     await signing.get(tab.id);
     let mine = null, got = "";
@@ -1008,6 +1059,7 @@ async function api(req, res, url) {
       const now = (await browser.tabs().catch(() => [])).find((x) => x.id === tab.id);
       if (now) Object.assign(tab, { url: now.url, title: now.title });
       if (got === "done") { mine.cdp?.close(); return json(res, 200, { status: "done", saved: got, tab: { id: tab.id, url: tab.url, title: tab.title } }); }
+      if (got === "gone") { mine.cdp?.close(); return json(res, 200, { status: popup ? "closed" : "failed", reason: "tab-closed", worked: !!mine.acted, from: popup, at: b.at, tab: { id: tab.id, url: tab.url, title: tab.title } }); }
       if (!mine.dialog) { mine.cdp?.close(); mine.cdp = null; }
     }
     for (let i = 0; tunnel && !tunnel.ready && i < 60 && tunnel.lastError !== "rate-limited"; i++) await sleep(500);
@@ -1018,17 +1070,17 @@ async function api(req, res, url) {
     if (same) {
       if (!same.opened) same.created = Date.now();
       if (b.why) same.why = String(b.why).slice(0, 120);
-      return json(res, 200, { id: same.id, link: linkOf(same), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, again: true, tailscale: same.base === backup });
+      return json(res, 200, { id: same.id, link: linkOf(same), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, again: true, popup, tailscale: same.base === backup });
     }
     const seen = (await browser.targets().catch(() => [])).filter((x) => x.openerId === tab.id).map((x) => x.targetId); // windows opened earlier are not the login's
     const key = newKey();
     const k = await K.derive(key);
-    const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, at: b.at || undefined, profile: b.profile, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, site: { url: tab.url }, auto: got === "rest" });
+    const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, at: b.at || undefined, profile: b.profile, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, opener: popup?.id, site: { url: tab.url, host: new URL(tab.url).host }, auto: got === "rest" });
     sessions.set(s.id, s);
     const base = s.base = base0;
     saveSessions();
     log(`link made for ${origin(tab.url)}`);
-    return json(res, 200, { id: s.id, link: linkOf(s), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, tailscale: base === backup, saved: got || undefined });
+    return json(res, 200, { id: s.id, link: linkOf(s), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, tailscale: base === backup, saved: got || undefined, popup });
   }
   if (url.pathname === "/api/wait") {
     const s = sessions.get(url.searchParams.get("id"));
@@ -1036,7 +1088,7 @@ async function api(req, res, url) {
     const ms = Math.min(+url.searchParams.get("timeout") || 900, 3600) * 1000;
     if (!s.released && !s.moved) await Promise.race([new Promise((r) => s.waiters.push(r)), sleep(ms)]);
     if (s.moved && !s.released) { s.moved = false; return json(res, 200, { status: "link-changed", link: linkOf(s), tailscale: s.base === backup }); }
-    return json(res, 200, { status: s.released ? s.done : "timeout", reason: s.reason || null, others: s.reason ? s.others : undefined, host: s.site?.host || null, tab: s.tab });
+    return json(res, 200, { status: s.released ? s.done : "timeout", reason: s.reason || null, others: s.reason ? s.others : undefined, host: s.site?.host || null, tab: s.tab, at: s.at, worked: s.worked, from: s.from });
   }
   if (url.pathname === "/api/cancel" && req.method === "POST") {
     const b = await body(req);
