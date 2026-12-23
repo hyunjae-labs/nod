@@ -320,10 +320,11 @@ export class Tab extends EventEmitter {
     };
     ws.onclose = () => { this.closed = true; this.emit("closed"); for (const p of this.pending.values()) p.rej(new Error("TAB_CLOSED")); };
   }
-  // Requests under way that can still change what the page shows.
+  // Requests under way that can still change what the page shows. Not those of extensions: the frame one puts into
+  // every page (Aside has one built in) never reports its end.
   net(what, p) {
     this.under ||= new Map();
-    if (what === "requestWillBeSent" && /^(Document|XHR|Fetch|Script)$/.test(p.type || "")) this.under.set(p.requestId, Date.now());
+    if (what === "requestWillBeSent" && /^(Document|XHR|Fetch|Script)$/.test(p.type || "") && !/^chrome-extension:/.test(p.request?.url || "")) this.under.set(p.requestId, Date.now());
     else if (what === "loadingFinished" || what === "loadingFailed") { if (!this.under.delete(p.requestId)) return; } else return;
     this.netAt = Date.now();
   }

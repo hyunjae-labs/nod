@@ -1,6 +1,6 @@
 {
   "name": "nod",
-  "version": "2.6.3",
+  "version": "2.6.4",
   "description": "Claude gets stuck. You give the nod.",
   "type": "module",
   "bin": {

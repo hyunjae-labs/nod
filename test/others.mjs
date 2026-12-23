@@ -37,6 +37,9 @@ const site = createServer((q, r) => {
   if (/^\/(file|ask|card)$/.test(u.pathname)) { got[u.pathname.slice(1)] = v; return r.end(); }
   if (u.pathname === "/more") { got.more = true; return html("안내", `<select ${at(60)}><option>하나<option>둘</select><p style="margin-top:80px">${"이용 안내를 읽어 주세요. 예약은 다음 화면에서 이어집니다. ".repeat(12)}</p>`); }
   if (u.pathname === "/done") { got.done = v; return html("완료", "<h1>환영합니다</h1>"); }
+  if (u.pathname === "/signin" && q.method === "POST") { let b = ""; q.on("data", (d) => (b += d)); return q.on("end", () => { got.signin = (got.signin || 0) + (/id=kim&pw=pass-1/.test(b) ? 1 : 100); r.writeHead(302, { location: "/home" }); r.end(); }); }
+  if (u.pathname === "/signin") return html("로그인", `<form action=/signin method=post><label for=i>아이디</label><input id=i name=id autocomplete=username><label for=p>비밀번호</label><input type=password id=p name=pw autocomplete=current-password><button>로그인</button></form>`);
+  if (u.pathname === "/home") return html("내 정보", "<h1>환영합니다</h1><p>김 회원님의 예약 내역이에요.</p><a href=/signin>로그아웃</a>");
   if (u.pathname === "/private") return html("내 비밀 메일", "아무에게도 안 보여야 함");
   r.writeHead(404); r.end();
 });
@@ -135,6 +138,16 @@ try {
   const opened = await cli("open", SITE + "/private", IN), two = await cli("read", IN);
   check("새 탭을 열면 로그인돼 있음", opened.code === 0 && /회원님/.test((await cli("read", IN, "--tab", opened.out.split(" ")[0])).out), opened.out);
   check("탭이 여럿이면 고르게 함", two.code === 3 && /완료/.test(two.out), two.out);
+  const first = await cli("ask", "--open", SITE + "/signin", IN, "--no-wait"), page2 = await phones.contexts()[0].newPage();
+  await page2.goto(first.out.match(/http\S+#k=\S+/)[0]); await page2.waitForSelector("#s-card:not([hidden])", { timeout: 15000 });
+  await page2.locator("#s-card input:not([type=checkbox])").nth(0).fill("kim"); await page2.locator("#s-card input:not([type=checkbox])").nth(1).fill("pass-1"); await page2.check("#keep");
+  await page2.locator("#s-card button", { hasText: /^로그인$/ }).click();
+  const sent = Date.now(), ended = page2.waitForSelector("#s-done:not([hidden])", { timeout: 30000 }).then(() => Date.now() - sent, () => 0);
+  check("자동 로그인을 켜고 로그인함", await until(() => got.signin === 1) && (await cli("wait", first.out.match(/nod wait (\S+)/)[1], "--timeout", "30")).code === 0, got.signin + " " + (await page2.innerText("body")));
+  check("끝난 것을 바로 알아챔", (await ended) > 0 && (await ended) < 8000, await ended);
+  const again = await cli("ask", "--open", SITE + "/signin", IN, "--no-wait");
+  check("다음엔 링크 없이 저장된 것으로 로그인함", again.code === 0 && got.signin === 2 && !/#k=/.test(again.out), again.out + got.signin);
+  await cli("close", IN, "--match", "/home"); await cli("close", IN, "--match", "/home");
   const gone = await cli("close", IN, "--tab", opened.out.split(" ")[0]), left = await cli("read", IN, "--tab", opened.out.split(" ")[0]);
   check("연 탭을 닫음", gone.code === 0 && left.code === 3, gone.out + left.out);
   daemon.kill(); await sleep(1200); daemon = start();
