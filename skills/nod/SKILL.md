@@ -21,7 +21,7 @@ nod is for the piece that is left over, not a way to hand work back. What the us
 **Never ask for a password or a code in the chat**, not even as one of several ways. "Just ask me here" from the user is for questions: for a password or a code, send the link all the same and say that they type it there. The one exception: a code, never a password, for a page that no link can show (section 5).
 
 **Which browser:** start in the one you already have, not in nod's: a browser the user is signed in to, or the Claude app's built-in browser. nod's own browser is for when a link is needed, because a link can only show a page that is open there or in a browser of the user that nod can reach (section 6).
-- `nod status` tells which it can reach: "the user's Chrome: connected" (`--chrome`), "also on this computer: Aside (--aside), ego lite (--ego)". Then start there, because the user is already signed in to their sites.
+- `nod status` tells which it can reach: "the user's Chrome: connected" (`--chrome`), "also on this computer: Aside (--aside), ego lite (--ego)". Then start there: the user is already signed in to their sites.
 - With several of them, take the first that fits: the one the user names; the one you are already working in; the one that is signed in to this site; Aside or ego lite (made for agents); the user's Chrome, which they may be using themselves.
 - Otherwise, if you can see from the start that a login or payment needs the user's phone, open that site in nod's browser at once: a login stays in the browser where it was made.
 - With no other browser (a terminal session), nod's is fine for everything.
@@ -47,7 +47,7 @@ Run it with `status`. If the file is missing or it says it is not running, insta
 - macOS, Linux: `sh "${CLAUDE_PLUGIN_ROOT}/install.sh"`
 - Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/install.ps1"`
 
-It ends with "installed and running". Anything else it prints says the one thing to do: do it, or pass it on to the user. If it says this Claude runs in the cloud, tell the user that in their language and stop.
+It ends with "installed and running". Anything else it prints says the one thing to do: do it, or pass it on to the user in their language.
 
 ## 2. Give the link
 
@@ -61,7 +61,7 @@ Only after section 0. First open the step yourself and look at it with `nod shot
 
 This hands over the page you have open, with what you filled in. If nothing is filled in yet, use `--open <address>` instead of `--match`: it opens the page in a new tab (close the one you looked at), and loads it again when the user comes more than 10 minutes later. Give the address of the page that needs the login, not the site's front page.
 
-The phone page is Korean on a Korean phone and English on any other, and names only the site: what the step is for goes into your message.
+The phone page (Korean on a Korean phone, else English) names only the site: what the step is for goes into your message.
 
 **Send the link to the user at once, as the last thing in your message**, whole, with everything after `#`, on its own line. Say what they will do there and that it can be opened for 60 minutes, on one phone.
 
@@ -92,8 +92,8 @@ The login is in nod's own browser, or in the user's if you asked with `--chrome`
 
 - `nod read` prints the page's text, `nod shot page.jpg` takes a picture, `nod run "<javascript>"` runs in the page (click, fill in, follow a link), `nod open <url>` opens a page, `nod close` closes the tab. With several tabs add `--match <text>` or `--tab <id>`.
 - With Playwright: `nod browser` prints the address for `chromium.connectOverCDP`. Add `page.on("dialog", () => {})`, or Playwright answers the site's questions before the user can.
-- Driving a tab over CDP yourself: bring it to the front first (`Page.bringToFront`; Playwright `page.bringToFront()`). A tab behind another is not drawn, and a site can then stay on the old page as if it refused you. `nod read`, `shot`, `run` and `open` do this for you.
-- **Never dress the browser up as a phone**, neither to see the phone's view nor to get past a refusal: no device preset, no `mobile: true`, no other user agent, no phone-sized screen. Playwright's `setViewportSize` does it too: it changes `screen.width` along with the window. A computer's browser with a phone's screen contradicts itself, and a site can turn it away for that. A nod link shows the page at its own size; the user enlarges it on the phone.
+- Driving a tab over CDP yourself: bring it to the front first (`Page.bringToFront`). A tab behind another is not drawn, and a site can then stay on the old page as if it refused you. `nod read`, `shot`, `run` and `open` do this for you.
+- **Never dress the browser up as a phone**, neither to see the phone's view nor to get past a refusal: no device preset, no `mobile: true`, no other user agent, no phone-sized screen. Playwright's `setViewportSize` does it too, because it changes `screen.width`. A site can turn away a computer's browser that has a phone's screen. A nod link shows the page at its own size; the user enlarges it on the phone.
 
 Saved logins: `nod saved` lists the sites (never passwords), `nod forget <site>` or `nod forget --all` deletes them; do that when the user asks. `nod ask --no-saved` gives a link without trying the saved one, for example to sign in with another account. A login gets into nod only when the user ticks the box on the phone; never read a password out of the page or nod's files.
 
@@ -109,10 +109,10 @@ An old note that a site refuses nod may be out of date: open the step once and l
 
 **A site that refused a step once gets no second link for that step.** Do not reload it over and over and do not try to disguise the browser. In this order:
 
-1. **Another browser tool you have** (the Claude app's built-in browser, Claude in Chrome). It may be let in where nod is not. Do everything you can there, typing in what you know included (section 0). If nod reaches a browser of the user (section 6), try the step there with its flag: a nod link works there too. No nod link can show any other browser: if a step only the user can do is left in one, have them do it in that window if they are at the computer, otherwise go on to 2 and 3.
+1. **Another browser tool you have** (the Claude app's built-in browser, Claude in Chrome). It may be let in where nod is not. Do everything you can there, typing in what you know included (section 0). If nod reaches a browser of the user (section 6), try the step there with its flag: a nod link works there too. No nod link can show any other browser: for a step left in one, take a code from the user in the chat (never a password), or have them do it in that window if they are at the computer; otherwise go on to 2 and 3.
 2. **Another way the site offers** that you can do: another login method, its other booking page.
 3. **An ordinary link to the page for the user's own phone browser**, with everything the address can hold already filled in (date, time, number of people), and the few taps left, in order. This is not a nod link: you will not see when they are done, so ask them to tell you, then check the result yourself (confirmation page or mail).
-4. **At the computer**: `nod at-computer <url>`, only if they are there. It opens a window of nod's own browser. Run it in the background: it returns when the user has closed the window, and until then nod refuses almost every other command. "fetch failed" after five minutes only means that the command gave up: the window is still open.
+4. **At the computer**: `nod at-computer <url>`, only if they are there. It opens a window of nod's own browser. Run it in the background: it returns when the user has closed the window, and until then nod refuses almost every other command. After "fetch failed" (five minutes) the window is still open.
 
 Tell the user in one line what refused and which way you took. Do not hand them a step you can still do in another browser.
 
@@ -140,7 +140,7 @@ A browser the user already uses can be handed over too, with the logins it has. 
 
 **Chrome:**
 - Chrome shows a bar that nod is debugging the tab you work in. That is normal.
-- Setting it up (once; only when the user wants it, or agrees when you offer it because their logins are needed): `nod chrome` prints the steps (in Edge they are at `edge://extensions`) and says "connected" when it worked. They are done on the computer: by you if you can control the screen and the user agreed, otherwise by the user. If they are away, use nod's own browser for now. Updates of nod reach the extension by themselves.
+- Setting it up (once; only when the user wants it, or agrees when you offer it because their logins are needed): `nod chrome` prints the steps (in Edge they are at `edge://extensions`) and says "connected" when it worked. They are done on the computer: by you if you can control the screen and the user agreed, otherwise by the user. If they are away, use nod's own browser for now.
 - "The user's Chrome does not answer": open it yourself (macOS `open -g -a "Google Chrome"`), wait half a minute, try again.
 
 What the phone page can do, what is trusted, how to remove nod: `${CLAUDE_PLUGIN_ROOT}/README.md`.

@@ -4,7 +4,7 @@
 
 You are out, Claude is working in a browser on your computer, and the site asks for a login, a one-time code or a CAPTCHA. With nod, Claude sends you a link. You open it on your phone, do that one step, and Claude carries on in the same tab.
 
-[한국어 README](README.ko.md)
+[한국어 README](README.ko.md) · [Changelog](CHANGELOG.md)
 
 ![Four phone screens: signing in, entering a one-time code, solving a CAPTCHA on the live page, and the finished screen](docs/hero-en.png)
 
@@ -97,7 +97,7 @@ Without a browser tool: `nod read` prints a page's text, `nod shot <file.jpg>` t
 
 **In Aside or ego lite.** Nothing to set up: `--aside` or `--ego` on `ask`, `open`, `read`, `shot`, `run` and `close` works in that browser, with the logins it already has (`--profile <name>` on `open` and `ask --open` picks another profile of ego lite). nod uses the command-line tool each of them brings along. It sees only tabs it opened itself and tabs the agent named; what is typed on the phone goes to the page over a local address with a random key and never becomes part of a script or of what the tool keeps. Aside answers a site's yes/no window with yes by itself; the phone then shows what was asked.
 
-**In your own Chrome.** `nod chrome` prints how to add the nod extension to the Chrome you use every day (once, on the computer: `chrome://extensions`, Developer mode, Load unpacked). Microsoft Edge works the same way, at `edge://extensions`. After that `--chrome` on `ask`, `open`, `read`, `shot`, `run`, `close` and `browser` works there, with the logins it already has. nod can see and use only tabs it opened itself and tabs the agent named with `--match`; it cannot list your other tabs or read the browser's cookies. If the extension is in several Chrome profiles, the first one that connects is used. To take it out, remove it at `chrome://extensions`.
+**In your own Chrome.** `nod chrome` prints how to add the nod extension to the Chrome you use every day (once, on the computer: `chrome://extensions`, Developer mode, Load unpacked). Microsoft Edge works the same way, at `edge://extensions`. After that `--chrome` on `ask`, `open`, `read`, `shot`, `run`, `close` and `browser` works there, with the logins it already has. nod can see and use only tabs it opened itself and tabs the agent named with `--match`; it cannot list your other tabs or read the browser's cookies. If the extension is in several Chrome profiles, the first one that connects is used. Updates of nod reach the extension by themselves. To take it out, remove it at `chrome://extensions`.
 
 Other commands: `nod saved`, `forget <site|--all>`, `nod status`, `cancel <id>`, `open <url>`, `update`, `uninstall` (stops nod and keeps `~/.nod`; `--purge` deletes that folder too, with the browser profile and its logins).
 

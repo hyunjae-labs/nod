@@ -4,7 +4,7 @@
 
 밖에 있는 동안 Claude가 내 컴퓨터의 브라우저로 일하다가 로그인, 인증번호, 보안문자에서 막힐 때가 있습니다. nod가 있으면 Claude가 링크를 보냅니다. 휴대폰으로 열어 그 한 단계만 해 주면, Claude가 같은 탭에서 이어서 일합니다.
 
-[English README](README.md)
+[English README](README.md) · [변경 기록](CHANGELOG.ko.md)
 
 ![휴대폰 화면 네 장: 로그인, 인증번호 입력, 실제 화면에서 보안문자 풀기, 끝난 화면](docs/hero-ko.png)
 
