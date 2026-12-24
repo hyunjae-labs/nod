@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.7.7";
+export const VERSION = "2.7.8";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -26,6 +26,7 @@ const OPEN_WINDOW = +process.env.NOD_OPEN_WINDOW_MS || 60 * 60000; // a link mus
 const STALE = +process.env.NOD_STALE_MS || 10 * 60000; // a page that waited longer than this is loaded again when the link is first opened
 const IDLE = 30 * 60000; // an opened session ends after this long without the phone
 const MAX_LIFE = 60 * 60000; // and after this long in any case
+const SETTLE = +process.env.NOD_SETTLE_MS || 5000; // how long a page may still be building itself up after the first look at it
 const UNDO = 6000; // "not finished after all" works this long; the agent is told only afterwards
 const DIALOG = +process.env.NOD_DIALOG_MS || 3 * 60000; // a site's question nobody answers is answered "cancel"
 const MAX_UPLOAD = 50 * 1024 * 1024;
@@ -49,14 +50,16 @@ function writePrivate(path, text) {
 }
 const SESSIONS_FILE = join(DIR, "sessions.json");
 const sessions = new Map(); // id -> session
+const sessionOf = (id) => sessions.get(id) || [...sessions.values()].find((s) => s.was?.includes(id));
 function saveSessions() {
-  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, nets, entered, start, created, opened, last }) => ({ key, id, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, nets, entered, start, created, opened, last }));
+  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, was, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, used, nets, entered, start, created, opened, last }) => ({ key, id, was, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, used, nets, entered, start, created, opened, last }));
   writePrivate(SESSIONS_FILE, JSON.stringify(out));
 }
 async function loadSessions() {
   try {
     for (const s of JSON.parse(readFileSync(SESSIONS_FILE, "utf8"))) {
       const one = { ...s, at: s.at || (s.chrome ? "chrome" : undefined), k: await K.derive(s.key), done: false, waiters: [] };
+      if (one.device && one.used === undefined) one.used = one.entered = true; // written by an older version
       if (alive(one)) sessions.set(s.id, one);
     }
   } catch {}
@@ -280,6 +283,7 @@ async function readState(s) {
   st.card = !!s.forcedScreen && /^(login|otp|form)$/.test(st.step); // the way back to nod's own fields
   if (s.forcedScreen || (st.empty && (s.unsure || !(s.had && s.acted)))) st.step = "screen";
   s.kinds = Object.fromEntries(st.fields.map((f) => [f.fid, f]));
+  firstLook(s, st);
   st.sig = JSON.stringify([st.url, st.step, st.empty, st.alert, st.approve, st.blocked, st.fields.map((f) => [f.fid, f.label, f.kind]), !!s.unsure, st.card]);
   return st;
 }
@@ -828,35 +832,58 @@ function netOf(s, conn) {
 }
 
 // ---- who may use a link
-// The first window that does something keeps it. But the same person often comes back in another one: a private tab
-// is a new phone every time, a link tapped again in the chat opens a new tab. So once nobody looks at the first window
-// any more, another one may go on: always while the page is as it was before anyone came (it shows no more than an unused
-// link does), and after something was typed, pressed or opened only from the same internet connection.
+// s.device is the window that has it, s.used says that it did something there. Opening alone does not keep a link: a
+// preview program may open it, or the user moves from KakaoTalk's browser to Safari. The same person also comes back in
+// another window: a private tab is a new phone every time, a link tapped again in the chat opens a new tab. So once
+// nobody looks at the first window any more, another one may go on: always while the page is as the first one saw it (it
+// shows no more than an unused link does); from the same internet connection when something was typed, pressed or
+// opened, or when the page has moved on by itself (an approval in an app).
 function enter(s) { if (!s.entered) { s.entered = true; saveSessions(); } }
 function own(s, conn) {
   const net = netOf(s, conn);
-  if (s.device === conn.device && (!net || s.nets?.includes(net))) return;
-  s.nets = [...((s.device === conn.device && s.nets) || []), net].filter(Boolean).slice(-6);
-  s.device = conn.device;
-  saveSessions();
+  if (s.device !== conn.device) { s.device = conn.device; s.used = false; s.nets = []; }
+  if (net && !s.nets?.includes(net)) s.nets = [...(s.nets || []), net].slice(-6); // from Wi-Fi to mobile data
 }
-async function addressOf(s) {
-  const t = (await browserOf(s).openNow().catch(() => null))?.find((x) => x.targetId === s.tab);
-  return t ? t.url.split("#")[0] : null;
+
+// What tells whether a page has moved on: its address, its fields, and words that only a signed-in page has.
+const lookOf = (st) => ({ url: st.url.split("#")[0], fields: st.fields.map((f) => f.kind).join(), words: st.words });
+function firstLook(s, st) {
+  if (!s.opened || s.entered || (s.start && !(Date.now() - s.startAt < SETTLE))) return;
+  const look = lookOf(st);
+  s.startAt ||= Date.now();
+  if (JSON.stringify(look) !== JSON.stringify(s.start)) { s.start = look; saveSessions(); }
 }
-async function mayGoOn(s, conn) {
+async function asItWas(s) {
+  if (s.entered || s.done || s.dialog) return false;
+  if (!s.start) return !s.used; // nobody has been shown anything yet
+  const st = await readState(s).catch(() => null), now = st && lookOf(st);
+  return !!now && !s.entered && now.url === s.start.url && now.fields === s.start.fields && now.words.every((w) => s.start.words.includes(w));
+}
+
+const looking = async (conn) => !!conn?.open && !conn.away && (await conn.answers(1500));
+async function mayUse(s, conn) {
+  if (!s.device || s.device === conn.device) return true;
   const first = s.phone, owner = s.device, net = netOf(s, conn);
   const known = () => !!net && !!s.nets?.includes(net);
-  if (!known()) {
-    const now = s.entered ? null : await addressOf(s);
-    if (!now || now !== s.start) return false;
-  }
-  if (first?.open && !first.away && (await first.answers(1500))) return false;
-  if (s.device !== owner || (s.phone !== first && s.phone?.open)) return false; // someone was quicker
-  if (s.entered && !known()) return false;
-  if (known()) own(s, conn); else s.device = null;
-  log("another window goes on with the link");
-  return true;
+  const same = await asItWas(s);
+  if (same && !s.used) return true;
+  if (!same && !known()) return false;
+  if (await looking(first)) return false;
+  // Someone may have been quicker, or the first window did something after all.
+  return s.device === owner && (s.phone === first || !s.phone?.open) && (known() || !s.entered);
+}
+
+// The user cannot get back into the window that has the link (it is gone, and this is another internet connection): a
+// new link for the same page, as it is. The old one is dead from here on; whoever waits for it now waits for this one.
+async function renew(s) {
+  const key = newKey(), k = await K.derive(key);
+  if (!(await asItWas(s))) s.openUrl = null; // not to be loaded anew: what was done in it would be lost
+  s.phone?.close(4000);
+  sessions.delete(s.id);
+  Object.assign(s, { was: [...(s.was || []), s.id], key, k, id: k.id, created: Date.now(), last: Date.now(), opened: 0, device: null, used: false, nets: null, entered: false, start: null, startAt: 0 });
+  sessions.set(s.id, s);
+  saveSessions();
+  log(`new link for the same page (${origin(s.site?.url)})`);
 }
 
 let strangers = 0; // connections that have not proved a key yet
@@ -885,16 +912,16 @@ function onPhone(conn) {
     const { seq, msg } = await K.open(cand.k, "p", conn.nonce, text);
     if (seq <= inSeq) return;
     inSeq = seq;
-    if (!s) { // 2. which phone: the first one that does something keeps the link (opening alone does not: a preview
-      // program may open it, or the user moves from KakaoTalk's browser to Safari)
+    if (!s) { // 2. which phone
       if (msg.op !== "hello" || !/^[\w-]{20,64}$/.test(msg.device || "")) return conn.close(1008);
       const d = conn.device = hash(msg.device);
-      if (cand.device && cand.device !== d && !(await mayGoOn(cand, conn))) { conn.send(await K.seal(cand.k, "c", conn.nonce, 1, { t: "end", why: "other-phone" })); return setTimeout(() => conn.close(4000), 50); }
+      if (!(await mayUse(cand, conn))) { conn.send(await K.seal(cand.k, "c", conn.nonce, 1, { t: "end", why: "other-phone" })); return setTimeout(() => conn.close(4000), 50); }
       if (cand.phone && cand.phone !== conn) cand.phone.close(4001); // the newest page: a reload, or Safari after KakaoTalk
       s = cand;
       s.phone = conn;
-      if (s.device === d) own(s, conn); // it may have changed from Wi-Fi to mobile data
-      if (!s.opened) { s.opened = Date.now(); s.first = true; addressOf(s).then((u) => { s.start = u; saveSessions(); }); }
+      if (s.device && s.device !== d) log("another window goes on with the link");
+      own(s, conn);
+      if (!s.opened) { s.opened = Date.now(); s.first = true; }
       s.last = Date.now();
       saveSessions();
       // Which kind of device, and four letters that tell whether it is the same one as before: enough to answer "who was that?".
@@ -915,7 +942,7 @@ function onPhone(conn) {
     if (msg.op === "ping") return push(s, { t: "pong" });
     if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return pumpFrames(s, conn); }
     if (msg.op === "away") { conn.away = msg.on === true; return; }
-    if (!s.device && msg.op !== "view") own(s, conn);
+    if (msg.op !== "view" && !(s.used && s.device === conn.device)) { own(s, conn); s.used = true; saveSessions(); }
     if (/^(fill|pick|file|back|done)$/.test(msg.op) || (msg.op === "edit" && msg.s) || (msg.op === "key" && msg.k === "Enter")) enter(s);
     if (!alive(s)) return finish(s, "expired");
     s.last = Date.now();
@@ -933,7 +960,8 @@ function onPhone(conn) {
         if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return; }
         if (msg.op === "away") { conn.away = msg.on === true; return; }
         if (msg.op !== "dialog") return;
-        if (!s.device) own(s, conn);
+        own(s, conn);
+        s.used = true;
         enter(s);
         acted(s);
         answer(s, msg.ok, msg.text);
@@ -1114,12 +1142,15 @@ async function api(req, res, url) {
     for (let i = 0; tunnel && !tunnel.ready && i < 60 && tunnel.lastError !== "rate-limited"; i++) await sleep(500);
     const base0 = !tunnel ? `http://127.0.0.1:${phonePort}` : tunnel.ready ? tunnel.url : (await useBackup()) || ((await waitTunnel(tunnel.lastError === "rate-limited" ? 0 : 30000)) ? tunnel.url : null);
     if (!base0) return json(res, 503, { error: tunnel.lastError === "rate-limited" ? "tunnel-rate-limited" : "no-tunnel" });
-    // One link per tab: asking again for a tab that is still handed over gives the same link.
+    // One link per tab: asking again for a tab that is still handed over gives the same link, or a new one when the
+    // window that used it is gone.
     const same = handed();
     if (same) {
+      const inUse = !!same.opened && (await looking(same.phone)), renewed = !!same.opened && !inUse;
+      if (renewed) { await renew(same); same.base = base0; saveSessions(); }
       if (!same.opened) same.created = Date.now();
       if (b.why) same.why = String(b.why).slice(0, 120);
-      return json(res, 200, { id: same.id, link: linkOf(same), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, again: true, popup, tailscale: same.base === backup });
+      return json(res, 200, { id: same.id, link: linkOf(same), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, again: true, inUse, renewed, popup, tailscale: same.base === backup });
     }
     const seen = (await browser.targets().catch(() => [])).filter((x) => x.openerId === tab.id).map((x) => x.targetId); // windows opened earlier are not the login's
     const key = newKey();
@@ -1132,7 +1163,7 @@ async function api(req, res, url) {
     return json(res, 200, { id: s.id, link: linkOf(s), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, tailscale: base === backup, saved: got || undefined, popup });
   }
   if (url.pathname === "/api/wait") {
-    const s = sessions.get(url.searchParams.get("id"));
+    const s = sessionOf(url.searchParams.get("id"));
     if (!s) return json(res, 404, { status: "unknown" });
     const ms = Math.min(+url.searchParams.get("timeout") || 900, 3600) * 1000;
     if (!s.released && !s.moved) await Promise.race([new Promise((r) => s.waiters.push(r)), sleep(ms)]);
@@ -1141,7 +1172,7 @@ async function api(req, res, url) {
   }
   if (url.pathname === "/api/cancel" && req.method === "POST") {
     const b = await body(req);
-    const s = sessions.get(b.id);
+    const s = sessionOf(b.id);
     if (s) finish(s, "cancelled", "agent");
     return json(res, 200, { ok: true });
   }

@@ -197,6 +197,8 @@ Then run nod chrome again.`);
     if (r.data.saved === "rest") console.log("(The saved login was typed in already. What is left needs the user: a code, a CAPTCHA, an approval, or a look at the page. Tell them that.)");
     if (r.data.saved === "wrong") console.log("(The site did not take the saved login, so the user has to type it. It will not be tried again until they save a new one. Tell them.)");
     if (r.data.popup) console.log(`(Another page opened this window: ${short(r.data.popup.url)}. Some sites close such a window by themselves, for example after a minute, and then the link ends. Read "Login windows" in the nod skill before you send it.)`);
+    if (r.data.renewed) console.log("(The link given before for this page was used in a window that nobody has open any more. This is a new one for the same page, as it is now; the old one no longer works.)");
+    if (r.data.inUse) console.log(`(This is the link given before: it is open in a window right now and works only there. If the user cannot get to that window: nod cancel ${id}, then ask again.)`);
     console.log(`Give the user this link (it works on one phone only; it must be opened within ${Math.round(expiresIn / 60)} minutes):`);
     console.log(link);
     console.log(`Page: ${tab.url.split(/[?#]/)[0]}`);

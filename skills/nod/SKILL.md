@@ -57,6 +57,8 @@ The phone page is Korean on a Korean phone and English on any other, and names o
 
 Then run the printed `nod wait <id>` **in the background** (Bash `run_in_background`), so your message reaches the user and you wake up when they are done. Do not touch that tab until then. No answer from the user is needed: `wait` tells you.
 
+**The user says the link is in use somewhere else** ("이미 다른 곳에서 쓰고 있는 링크예요")? It stays with the window that used it first. Run `nod ask` again for the same page (`--match` or `--tab`, not `--open`): it gives a new link, and what was typed is still there.
+
 ## 3. When `wait` ends
 
 | Exit code | Meaning | Do |

@@ -294,7 +294,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     return true;
   };
   // This phone's own secret: the first phone to open the link keeps it, so a copied link is no use to anyone else
-  // (when it may go on in another window: mayGoOn in daemon.mjs).
+  // (when it may go on in another window: mayUse in daemon.mjs).
   let device = null;
   try { device = localStorage.getItem("hd"); } catch {}
   if (!device && !demo) { device = b64u(crypto.getRandomValues(new Uint8Array(24))); try { localStorage.setItem("hd", device); } catch {} }

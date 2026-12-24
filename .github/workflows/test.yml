@@ -33,8 +33,9 @@ jobs:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(inputs.os) }}
+        part: [1, 2, 3] # side by side; each about a third of the time
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
@@ -42,50 +43,52 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci --prefix test
       - run: node --test test/*.test.mjs
+        if: matrix.part == 1
       - name: fetch nod's browser once
         run: |
           mkdir -p "$RUNNER_TEMP/nb"
           node --input-type=module -e 'import { fetchBrowser } from "./src/fetchbrowser.mjs"; console.log("NOD_CFT=" + await fetchBrowser(process.argv[1]))' "$RUNNER_TEMP/nb" >> "$GITHUB_ENV"
       - name: whole flow
+        if: always() && matrix.part == 1
         run: node test/e2e.mjs
       - name: money, passwords, false done
-        if: always()
+        if: always() && matrix.part == 1
         run: node test/trust.mjs
       - name: saved logins
-        if: always()
+        if: always() && matrix.part == 2
         run: node test/saved.mjs
       - name: sites and attacks
-        if: always()
+        if: always() && matrix.part == 1
         run: node test/pages.mjs
       - name: the user's own Chrome
-        if: always()
+        if: always() && matrix.part == 2
         run: node test/chrome.mjs
       - name: login windows that close by themselves
-        if: always()
+        if: always() && matrix.part == 2
         run: node test/popup.mjs && E2E_AT=chrome node test/popup.mjs
       - name: the same link opened again in another window
-        if: always()
-        run: node test/again.mjs
+        if: always() && matrix.part == 1
+        run: node test/again.mjs && E2E_AT=chrome node test/again.mjs
       - name: every kind of step
-        if: always()
+        if: always() && matrix.part == 3
         run: node test/coverage.mjs && node test/alert.mjs && node test/language.mjs
       - name: failures seen in real use
-        if: always()
+        if: always() && matrix.part == 3
         run: node test/reliability.mjs
       - name: install, restart, update, uninstall
-        if: always()
+        if: always() && matrix.part == 3
         run: node test/install.mjs
       - name: only Edge
-        if: always() && runner.os == 'Windows'
+        if: always() && matrix.part == 3 && runner.os == 'Windows'
         run: NOD_BROWSER="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" node test/e2e.mjs
       - name: the extension in the user's Edge
-        if: always() && runner.os == 'Windows'
+        if: always() && matrix.part == 2 && runner.os == 'Windows'
         run: E2E_USERS_BROWSER="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" node test/chrome.mjs
       - name: no browser on the computer
-        if: always()
+        if: always() && matrix.part == 3
         run: node test/firststart.mjs && for i in 1 2 3; do E2E_NO_SYSTEM_BROWSER=1 node test/e2e.mjs || exit 1; done
       - name: no Node on the computer (macOS, Linux)
-        if: always() && runner.os != 'Windows'
+        if: always() && matrix.part == 3 && runner.os != 'Windows'
         run: |
           export NOD_NO_TUNNEL=1 NOD_DIR=$HOME/.nod-x NOD_HEADLESS=1 NOD_NO_SANDBOX=1
           env -i HOME=$HOME NOD_DIR=$NOD_DIR NOD_HEADLESS=1 NOD_NO_SANDBOX=1 NOD_NO_TUNNEL=1 PATH=/usr/sbin:/bin:/sbin:$(mkdir -p /tmp/b; for c in curl awk grep tar mktemp cut sha256sum shasum uname mkdir rm dirname gzip ps env systemctl launchctl pkill perl; do p=$(command -v $c) && ln -sf $p /tmp/b/$c; done; echo /tmp/b) sh ./install.sh
@@ -94,7 +97,7 @@ jobs:
           $NOD_DIR/bin/nod uninstall --purge
           test ! -e $NOD_DIR
       - name: no Node on the computer (Windows)
-        if: always() && runner.os == 'Windows'
+        if: always() && matrix.part == 3 && runner.os == 'Windows'
         shell: powershell
         run: |
           $env:NOD_DIR = "$env:USERPROFILE\.nod-x"; $env:NOD_HEADLESS = "1"; $env:NOD_NO_TUNNEL = "1"
@@ -104,8 +107,8 @@ jobs:
           & "$env:NOD_DIR\bin\nod.cmd" status; if ($LASTEXITCODE) { exit 1 }
           & "$env:NOD_DIR\bin\nod.cmd" uninstall; if ($LASTEXITCODE) { exit 1 }
       - name: through a real tunnel
-        if: always() && inputs.tunnel
+        if: always() && matrix.part == 3 && inputs.tunnel
         run: E2E_TUNNEL=1 node test/e2e.mjs
       - name: nothing asks for a click at the computer
-        if: always() && inputs.tunnel
+        if: always() && matrix.part == 3 && inputs.tunnel
         run: node test/quiet.mjs
