@@ -35,19 +35,19 @@ nod is for the piece that is left over, not a way to hand work back. What the us
 
 Then say in one line what you tried and what exactly is left. Never blame the site or a rule for something you have not tried. If you did a thing for the user before, do it again now.
 
-If an instruction of your own really stops you from one thing, say so plainly at once, in one sentence, do all the rest yourself, and hand over only that thing: no wrong reasons and no detours.
+If an instruction of your own really stops you from one thing, say so plainly at once, in one sentence, do all the rest yourself, and hand over only that: no wrong reasons, no detours.
 
 ## 1. The command
 
 - macOS, Linux: `~/.nod/bin/nod`
 - Windows (Git Bash): `~/.nod/bin/nod.cmd`
 
-Run it with `status`. If the file is missing or it says it is not running, install (no admin rights, nothing to click; the first time downloads up to about 200 MB, so run it with a timeout of 10 minutes). Tell the user in one line that you are setting it up.
+Run it with `status`. If the file is missing or it says it is not running, install (no admin rights, nothing to click; the first time downloads up to about 200 MB, so give it a timeout of 10 minutes). Tell the user in one line that you are setting it up.
 
 - macOS, Linux: `sh "${CLAUDE_PLUGIN_ROOT}/install.sh"`
 - Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/install.ps1"`
 
-It ends with "installed and running". Anything else it prints says the one thing to do: do it, or pass it on to the user in their language.
+It ends with "installed and running". Anything else it prints says the one thing to do: do it, or pass it on to the user in their language. If it says this Claude runs in the cloud, tell them and stop.
 
 ## 2. Give the link
 
@@ -59,7 +59,7 @@ Only after section 0. First open the step yourself and look at it with `nod shot
 ~/.nod/bin/nod ask --match <part of its address or title> --no-wait
 ```
 
-This hands over the page you have open, with what you filled in. If nothing is filled in yet, use `--open <address>` instead of `--match`: it opens the page in a new tab (close the one you looked at), and loads it again when the user comes more than 10 minutes later. Give the address of the page that needs the login, not the site's front page.
+This hands over the page you have open, with what you filled in. If you changed nothing on it, close it first and use `--open <address>` instead of `--match`: that loads the page anew, and again when the user comes after more than 10 minutes. Give the address of the page that needs the login, not the site's front page.
 
 The phone page (Korean on a Korean phone, else English) names only the site: what the step is for goes into your message.
 
@@ -67,24 +67,24 @@ The phone page (Korean on a Korean phone, else English) names only the site: wha
 
 **No link printed, but "done: signed in with the login the user saved"?** The user ticked "Sign in automatically next time" ("다음부터 자동으로 로그인") on the phone earlier, and nod signed in by itself. Do not send anything and do not run `wait`: look at the page and go on. If a link comes with a note about the saved login, tell the user: only the rest is left (a code, a CAPTCHA, an approval), or the site did not take it and they type the current password.
 
-Then run the printed `nod wait <id>` **in the background** (Bash `run_in_background`), so your message reaches the user and you wake up when they are done. Do not touch that tab until then. No answer from the user is needed: `wait` tells you.
+Then run the printed `nod wait <id>` **in the background** (Bash `run_in_background`), so your message reaches the user and you wake up when they are done. Do not touch that tab until then. The user need not answer: `wait` tells you.
 
 **The user says the link is in use somewhere else** ("이미 다른 곳에서 쓰고 있는 링크예요")? It stays with the window that used it first. Run `nod ask` again for the same page (`--match` or `--tab`, not `--open`): it gives a new link with what was typed still there, or says that the first window is still open and what to do then.
 
 ## 3. When `wait` ends
 
-`nod wait <id>` also tells at once how a link of earlier ended.
+`nod wait <id>` also tells at once how an earlier link ended.
 
 | Exit code | Meaning | Do |
 |---|---|---|
 | 0 | The user pressed done, or it went through | Look at the page: did it really move on? Then go on. If not, find out why and try it yourself before you `ask` again |
-| 2 | Not opened in time, or left | Ask whether to send a new link |
+| 2 | Not opened in time, or left; "unknown": it ended over an hour ago | Ask whether to send a new link; if unknown, look at the page first |
 | 3 | Not ready | Do what it printed |
 | 4 | Still waiting | `wait <id>` again |
 | 5 | The user pressed "I can't do this" ("못 하겠어요"), or you ran `nod cancel` | The user pressed it: ask what they saw, and no new link for that step before you know |
 | 6 | Not possible from a phone | Offer the other ways it printed, first those that need only the phone |
 | 7 | The link changed | Send the new link it printed, then `wait <id>` |
-| 8 | The login window closed by itself | Look at the page that had opened it first (it prints the command): it may be signed in. If not, read [Login windows](references/login-window.md) before you ask again |
+| 8 | The login window closed by itself | Look at the page that had opened it (it prints the command): it may be signed in. If not, read [Login windows](references/login-window.md) before you ask again |
 
 ## 4. Go on in the same browser
 
@@ -95,7 +95,7 @@ The login is in nod's own browser, or in the user's if you asked with `--chrome`
 - Driving a tab over CDP yourself: bring it to the front first (`Page.bringToFront`). A tab behind another is not drawn, and a site can then stay on the old page as if it refused you. `nod read`, `shot`, `run` and `open` do this for you.
 - **Never dress the browser up as a phone**, neither to see the phone's view nor to get past a refusal: no device preset, no `mobile: true`, no other user agent, no phone-sized screen. Playwright's `setViewportSize` does it too, because it changes `screen.width`. A site can turn away a computer's browser that has a phone's screen. A nod link shows the page at its own size; the user enlarges it on the phone.
 
-Saved logins: `nod saved` lists the sites (never passwords), `nod forget <site>` or `nod forget --all` deletes them; do that when the user asks. `nod ask --no-saved` gives a link without trying the saved one, for example to sign in with another account. A login gets into nod only when the user ticks the box on the phone; never read a password out of the page or nod's files.
+Saved logins: `nod saved` lists the sites (never passwords); when the user asks, `nod forget <site>` or `nod forget --all` deletes them. `nod ask --no-saved` gives a link without trying the saved one, for example to sign in with another account. A login gets into nod only when the user ticks the box on the phone; never read a password out of the page or nod's files.
 
 Logins are kept: look whether the page is still signed in before you ask the user again.
 

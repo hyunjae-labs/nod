@@ -79,15 +79,15 @@ Prints a link, then waits. Send the link to the user right away (run the command
 | Exit code | Meaning | Next |
 |---|---|---|
 | 0 | The user finished, or a saved login was enough (then no link is printed) | Look at the page, then go on. If it needs the user again, `ask` again |
-| 2 | The link ended without the user finishing | Ask again if still needed |
+| 2 | The link ended without the user finishing, or it is unknown (it ended more than an hour ago) | Ask again if still needed; if unknown, look at the page first |
 | 3 | Not ready; the reason and what to do are printed | Do that |
 | 4 | `--timeout` passed; the link is still open | `nod wait <id>` |
-| 5 | The user pressed "I can't do this", or the link was taken back with `nod cancel <id>` | Ask them what they saw |
+| 5 | The user pressed "I can't do this", or the link was taken back with `nod cancel <id>` | If the user pressed it, ask them what they saw |
 | 6 | The step is not possible from a phone; the reason and other ways are printed | One of those ways |
 | 7 | The connection got a new address | Give the user the new link that is printed, then `nod wait <id>` |
 | 8 | The login window closed by itself | Look at the page that had opened it (the command is printed): it may be signed in |
 
-`--json` prints JSON lines instead: `{"status": "waiting", "link": …}` with the link, then how it ended: `"done" | "expired" | "unknown" | "not-ready" | "timeout" | "cancelled" | "failed" | "link-changed" | "closed"`.
+`--json` prints JSON lines instead: `nod ask` prints `{"status": "waiting", "link": …}` when there is a link, and how it ended is a line of its own: `"done" | "expired" | "unknown" | "not-ready" | "timeout" | "cancelled" | "failed" | "link-changed" | "closed"`. (`nod ask` says in plain text when nod is not running.)
 
 Use the same browser yourself: `nod browser` prints its CDP address, for Playwright's `chromium.connectOverCDP`; find your tab among the pages by its address. Do not open another browser: it would not have the login. `--match <text>` or `--tab <id>` hands over a tab that is already open. A page given with `--open` is loaded again if the user opens the link more than 10 minutes later, so an expired login form is not what they see; a tab given with `--match` or `--tab` is left as it is. Leave the tab alone until the command returns. The address is refused while the user is working in the browser. If you stay connected with Playwright, add `page.on("dialog", () => {})` to the tab: without a listener Playwright answers the site's questions ("pay 50,000?") with "cancel" before the user sees them. Never ask the user to send a password or a code in the chat.
 

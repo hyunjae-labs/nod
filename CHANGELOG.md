@@ -27,8 +27,8 @@ What changes for people who use nod, from 2.7.10 on. For earlier versions see th
 ### Changed
 
 - The text that Claude reads is shorter. How to handle a login window that closes by itself is read only when there is one. So Claude still has all of the text after a long conversation has been summarized.
-- The README now explains the exit codes of `nod wait` and the output of `--json`.
-- New: [`evals/`](evals/README.md), 15 situations on invented websites that check whether Claude does what the text says, and [`docs/DESIGN.md`](docs/DESIGN.md), why some of the rules are there.
+- The README's section for agents now covers all exit codes and the output of `--json`.
+- New: [`evals/`](evals/README.md), 15 situations on invented websites that check whether Claude does what the skill says, and [`docs/DESIGN.md`](docs/DESIGN.md), why some of the rules are there.
 
 ### How to update
 
