@@ -9,6 +9,19 @@ import { cftPlatform, cftExe, unzip } from "../src/fetchbrowser.mjs";
 import { OtherBrowser, toolOf } from "../src/others.mjs";
 import { releaseAsset, pidIs } from "../src/tunnel.mjs";
 
+test("the program, the plugin and the skill name the same version", () => {
+  const read = (f) => readFileSync(new URL("../" + f, import.meta.url), "utf8"), { version } = JSON.parse(read("package.json"));
+  assert.equal(JSON.parse(read(".claude-plugin/plugin.json")).version, version);
+  assert.ok(read("src/daemon.mjs").includes(`VERSION = "${version}"`));
+  assert.ok(read("skills/nod/SKILL.md").includes(`older than ${version},`)); // an older program is installed again
+});
+
+test("a frame under the finger has one name in the page, the browser and Aside", () => {
+  const read = (f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8"), name = read("browser.mjs").match(/expression: "(window\.__\w+)"/)[1];
+  assert.ok(read("page.mjs").includes(name + " = e;"));
+  assert.ok(read("sides/aside.js").includes(`q.expression === "${name}"`) && read("sides/aside.js").includes(name + ".contentWindow"));
+});
+
 test("finds the browser that is there: only Edge, only Chrome, none", () => {
   const edge = join("C:/Program Files (x86)", "Microsoft/Edge/Application/msedge.exe");
   const chrome = join("C:/Program Files", "Google/Chrome/Application/chrome.exe");

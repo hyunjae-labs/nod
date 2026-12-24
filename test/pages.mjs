@@ -87,7 +87,7 @@ try {
     const p = await newPhone(a.link);
     await shown(p, "s-card");
     await login(p, "x");
-    check("느린 로그인(6.5초)도 다음 단계(인증번호)로 저절로 넘어감", await until(async () => (await p.locator(".otp").count()) === 1, 15000));
+    check("느린 로그인(6.5초)도 다음 단계(인증번호)로 저절로 넘어감", await until(async () => (await p.isVisible("#s-screen")) && (await p.isHidden("#shot-wait")) && (await page("/slow").locator("#c").count()) === 1, 11000));
     await p.context().close();
   }
   {

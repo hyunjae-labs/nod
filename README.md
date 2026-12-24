@@ -6,12 +6,12 @@ You are out, Claude is working in a browser on your computer, and the site asks 
 
 [한국어 README](README.ko.md) · [Changelog](CHANGELOG.md)
 
-![Four phone screens: signing in, entering a one-time code, solving a CAPTCHA on the live page, and the finished screen](docs/hero-en.png)
+![Four phone screens: signing in, a one-time code and a CAPTCHA on the site's own page, and the finished screen](docs/hero-en.png)
 
 ## What you get
 
 - **Nothing to install on the phone.** The link opens in its browser, in English or Korean, whichever the phone uses.
-- **Simple boxes for simple steps.** A login or a code is a small form. For anything else (a CAPTCHA, a security keypad, a payment window) you see the real page, zoom with two fingers and tap.
+- **Made for a small screen.** A login is two plain boxes. Everything else (a code, a CAPTCHA, a security keypad, a payment) you do on the site's own page, with the part that needs you enlarged from the start.
 - **It ends by itself.** nod notices that the login went through and Claude goes on; you close the page.
 - **Passwords stay out of the chat.** What you type is encrypted on the phone and goes straight into the page's box.
 - **Sign in once.** Tick "Sign in automatically next time" and the next login on that site needs no link.
@@ -63,12 +63,12 @@ Not possible from the phone; it says so and points to another way (another login
 
 ## Saved logins
 
-nod has its own small password store, so nobody needs Bitwarden, 1Password or the like. On the login card the user can tick **"Sign in automatically next time"** (off at first). Once that login has gone through, it is saved, and the next `nod ask` for that site signs in by itself, without a link. Only what needs a person (a code, a CAPTCHA, an approval) still goes to the phone.
+nod has its own small password store, so nobody needs Bitwarden, 1Password or the like. Below a login, in nod's boxes and on the site's own page alike, the user can tick **"Sign in automatically next time"** (off, unless a login is saved for that site already). Once that login has gone through, it is saved, and the next `nod ask` for that site signs in by itself, without a link. Only what needs a person (a code, a CAPTCHA, an approval) still goes to the phone.
 
-- Used only on the exact same address (scheme, host, port), over HTTPS, in a form with one password box. Not on look-alike addresses, sign-up or change-password pages.
+- Used only on the exact same address (scheme, host, port), over HTTPS, in a login form with one password box. Not on look-alike addresses, nor on sign-up, change-password, order or payment pages.
 - If the site refuses it, it is tried once and then left alone until the user types a new one, so an account does not get locked.
-- One login per site. Logins typed on the live screen instead of the card are not saved.
-- `nod saved` lists the sites, `nod forget <site>` deletes one, `nod forget --all` everything. Unticking the box on the card deletes that one too.
+- One login per site. Card numbers, payment passwords and codes are never saved. Where a login wants a CAPTCHA or a choice every time, saving is not offered.
+- `nod saved` lists the sites, `nod forget <site>` deletes one, `nod forget --all` everything. Signing in with the box unticked deletes that one too.
 
 ## For agents
 
@@ -109,6 +109,6 @@ Other commands: `nod saved`, `forget <site|--all>`, `nod status`, `cancel <id>`,
 - **Cloudflare is trusted.** The phone's page is delivered through a Cloudflare Quick Tunnel. What passes through is encrypted, but someone who controls the tunnel could change the page itself, as with any website's host. Quick Tunnels have no uptime guarantee.
 - **When Cloudflare cannot be reached** or limits this computer, and the user already has Tailscale with HTTPS on and a phone online in it, the link goes through `tailscale serve` (port 8443) instead: only the user's own devices reach it, through no third party. It is closed again once Cloudflare is back. nod never sets up Tailscale; `NOD_NO_TAILSCALE=1` turns this off. No other company is ever used.
 - **Other programs on this computer.** The browser has no debugging port: an extension inside it talks to nod on 127.0.0.1, at an address with a random key (`nod browser` prints it for the agent). Any program running as the same user can still read that key. On a computer shared with people you do not trust, do not use nod. The agent can see everything in its browser, including what is typed there.
-- Passwords are stored only when the user ticks the box; codes never are; neither is ever logged or printed. The store is one file encrypted with AES-256-GCM (`~/.nod/vault.json`). Its key is in the Keychain on macOS and sealed to the Windows account (DPAPI) on Windows. On Linux it is a file next to it that only the user can read, because asking a locked keyring would open a window: there a copy of the whole folder can be opened. On every system, a program running as the user, the agent included, could get at saved logins if it set out to, as with any unlocked password manager.
+- Passwords are stored only when the user ticks the box, and stay until they untick it; codes never are; neither is ever logged or printed. The store is one file encrypted with AES-256-GCM (`~/.nod/vault.json`). Its key is in the Keychain on macOS and sealed to the Windows account (DPAPI) on Windows. On Linux it is a file next to it that only the user can read, because asking a locked keyring would open a window: there a copy of the whole folder can be opened. On every system, a program running as the user, the agent included, could get at saved logins if it set out to, as with any unlocked password manager.
 - Logins stay in the browser profile (`~/.nod/browser-profile`, readable only by you). On Windows cookies are also encrypted with the system's key store; on Linux and macOS they are not, because the system would stop every page behind a password window. The browser is updated by nod, twice a day at most, while nobody is using it.
 - Downloads: cloudflared is one fixed version checked against a SHA-256 in the source; Node.js is checked against nodejs.org's list; the browser comes from Google over HTTPS.

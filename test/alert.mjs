@@ -12,7 +12,7 @@ for (const [name, html, want] of [
   ["투명한 안내 뒤의 진짜 오류", `<h1>시작하기</h1><div aria-live=assertive style="color:transparent">시작하기 화면</div>${form}<p role=alert style="color:red">잘못된 비밀번호입니다.</p>`, "잘못된 비밀번호입니다."],
 ]) {
   await page.setContent(html);
-  const got = (await page.evaluate(STATE_JS)).alert;
+  const got = (await page.evaluate(STATE_JS)).alerts.find((a) => a.seen && !a.soft)?.t || "";
   const ok = got === want; if (!ok) bad++;
   console.log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : ` · ${JSON.stringify(got)}`));
 }

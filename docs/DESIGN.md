@@ -20,6 +20,16 @@ A window that closes itself is exit code 8, not a failure, because it also does 
 
 What is typed on the link goes encrypted from the phone into the page; what is typed in the chat stays in the conversation. In a test the user said "just ask me here", and Claude asked for the password in the chat although the skill forbade it, at the end of a long paragraph. The rule now stands on its own and names that case.
 
+## Boxes of its own only for the login
+
+Up to 2.7 nod drew a box of its own for a code too, and with it everything the site had written around the box was gone: digits that were filled in already, the amount to pay, where the code had been sent. No rule could tell every such page from a plain one. A login looks much the same everywhere, and its password can be looked at before it is sent, so it keeps nod's boxes. Everything else is the site's page, enlarged where the work is, and so is a login that wants more than an id and a password.
+
+## Only a login that went through is saved
+
+The tick below a login says what the user wants, not whether the password was right. So the login is held in memory from the moment it is sent, and written down only when the page has moved on. A slow site cannot be read while it is changing to the next page, so what was typed is taken at the press, and the tick as it stands at the end. A wrong password, another way in ("Log in with ...") or "I'm done" on a login that still stands there leave nothing behind, and what was saved before stays.
+
+Which password box is a login is decided by the words around it, because a site also asks for passwords to pay, to order or to open a file. When in doubt it is not one: then the user types it on the site's page, and nothing is saved.
+
 ## Which page a link shows
 
 `--match` hands over the open tab as it is, with what was filled in, and never reloads it. `--open` always opens a new tab and loads it again when the link is first opened after more than 10 minutes, because a login form may have expired by then.

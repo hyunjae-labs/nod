@@ -63,6 +63,9 @@ jobs:
       - name: the user's own Chrome
         if: always() && matrix.part == 2
         run: node test/chrome.mjs
+      - name: what the phone shows at each step
+        if: always() && matrix.part == 2
+        run: node test/steps.mjs
       - name: login windows that close by themselves
         if: always() && matrix.part == 2
         run: node test/popup.mjs && E2E_AT=chrome node test/popup.mjs

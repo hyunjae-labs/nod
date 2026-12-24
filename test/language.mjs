@@ -12,7 +12,7 @@ let bad = 0;
 const check = (name, ok, why = "") => { if (!ok) bad++; console.log((ok ? "PASS " : "FAIL ") + name + (ok ? "" : " · " + why)); };
 for (const locale of ["en-US", "fr-FR", "ja-JP", "ko-KR"]) {
   const ctx = await browser.newContext({ ...devices["iPhone 13"], defaultBrowserType: undefined, locale });
-  for (const s of ["connect", "card", "otp", "screen", "pick", "file", "done", "lost", "end"]) {
+  for (const s of ["connect", "card", "screen", "code", "login", "pick", "file", "done", "lost", "end"]) {
     const p = await ctx.newPage();
     await p.goto(pathToFileURL(file) + "?demo=" + s);
     await p.waitForTimeout(150);

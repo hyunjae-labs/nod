@@ -24,7 +24,7 @@ const site = createServer((q, r) => {
   const u = new URL(q.url, "http://x"), member = /member=1/.test(q.headers.cookie || "");
   const html = (title, body) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(`<!doctype html><meta name=viewport content="width=device-width"><title>${title}</title><body style="margin:20px;font:18px sans-serif"><p id=who>${member ? "회원님" : "손님"}</p>${body}<script>fetch("/size?v="+innerWidth+"x"+innerHeight)</script>`); };
   if (u.pathname === "/start") { r.writeHead(302, { "set-cookie": "member=1; Path=/", location: "/code" }); return r.end(); }
-  if (u.pathname === "/code") return html("인증번호", `<form action=/cap><label for=c>인증번호</label><input id=c name=c autocomplete=one-time-code inputmode=numeric><button>확인</button></form>`);
+  if (u.pathname === "/code") return html("인증번호", `<form action=/cap><label for=c>인증번호</label><input id=c name=c autocomplete=one-time-code inputmode=numeric style="position:absolute;left:20px;top:200px;height:40px;width:200px"><button>확인</button></form>`);
   if (u.pathname === "/size") { got.size = u.searchParams.get("v"); return r.end(); }
   if (u.pathname === "/cap") { got.code = u.searchParams.get("c"); got.member = member; return html("보안문자", `<canvas id=k width=200 height=60 style="background:#cde"></canvas><form action=/done><p>captcha</p><input id=ca name=a autocomplete=off style="position:absolute;left:20px;top:200px;height:40px;width:200px"></form>`); }
   if (u.pathname === "/done") { got.cap = u.searchParams.get("a"); return html("완료", "<h1>환영합니다</h1>"); }
@@ -111,19 +111,15 @@ try {
   phones = await chromium.launch({ executablePath: findBrowser() || cft, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
   const phone = await (await phones.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage();
   await phone.goto(link);
-  await phone.waitForSelector("#s-card:not([hidden])", { timeout: 20000 });
-  await (await phone.$("#card-fields input")).fill("482913");
-  if (got.code === undefined) await phone.click("#card-go").catch(() => {});
+  const live = async () => { await phone.waitForSelector("#s-screen:not([hidden])", { timeout: 20000 }); const ok = await phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 }).then(() => true, () => false); await sleep(1000); return ok; };
+  const typing = async () => { const box = await phone.locator("#shot-img").boundingBox(), k = box.width / +got.size.split("x")[0]; await phone.mouse.click(box.x + 120 * k, box.y + 220 * k); // the height changes when Chrome shows its bar about debugging
+    return phone.waitForFunction(() => document.activeElement?.id === "typer", null, { timeout: 8000 }).then(() => true, () => false); };
+  await live(); await typing(); await phone.keyboard.type("482913"); await sleep(700); await phone.keyboard.press("Enter");
   check("휴대폰에서 넣은 인증번호가 그 탭에 들어감", await until(() => got.code === "482913"), got.code);
   check("원래 있던 로그인이 그대로임", got.member === true);
   await sleep(1500);
-  if (!(await phone.isVisible("#s-screen"))) for (const b of await phone.$$("#s-card button")) if (/화면/.test(await b.innerText())) { await b.click(); break; }
-  await phone.waitForSelector("#s-screen:not([hidden])", { timeout: 15000 });
-  check("휴대폰에 원래 크롬의 화면이 옴", await phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 }).then(() => true, () => false));
-  await sleep(1000);
-  const box = await phone.locator("#shot-img").boundingBox(), size = got.size.split("x").map(Number);
-  await phone.mouse.click(box.x + (120 / size[0]) * box.width, box.y + (220 / size[1]) * box.height);
-  check("화면 속 칸을 누르면 키보드가 준비됨", await phone.waitForFunction(() => document.activeElement?.id === "typer", null, { timeout: 8000 }).then(() => true, () => false), JSON.stringify([box, size]));
+  check("휴대폰에 원래 크롬의 화면이 옴", await live());
+  check("화면 속 칸을 누르면 키보드가 준비됨", await typing(), got.size);
   if (bad) await phone.screenshot({ path: join(tmpdir(), "nod-chrome-fail.png") });
   await phone.keyboard.type("7k2q"); await sleep(700); await phone.keyboard.press("Enter");
   check("화면을 눌러 쓴 글자가 들어감", await until(() => got.cap !== undefined) && got.cap === "7k2q", got.cap);

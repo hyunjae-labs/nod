@@ -15,9 +15,9 @@ import { Bridge } from "./bridge.mjs";
 import { OTHERS, OtherBrowser, toolOf } from "./others.mjs";
 import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
-import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
+import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS, LOGIN_JS, AIM_JS, ROOM_JS } from "./page.mjs";
 
-export const VERSION = "2.7.10";
+export const VERSION = "2.8.0";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -172,8 +172,8 @@ async function release(s) {
   await push(s, { t: "final" }).catch(() => {});
   s.phone?.close(4000);
   // Kept only now: the login went through and the user did not take "done" back.
-  if (s.keep?.drop && s.done === "done" && vault.any) await vault.forget(s.keep.site, true).catch(() => {});
-  else if (s.keep?.item && s.done === "done") await vault.save(s.keep.site, s.keep.item).then(() => log(`login kept for ${s.keep.site}`), (e) => log("login not kept: " + e.message));
+  if (s.keep?.on && s.done === "done") await vault.save(s.keep.site, s.keep.item).then(() => log(`login kept for ${s.keep.site}`), (e) => log("login not kept: " + e.message));
+  else if (s.keep?.on === false && s.done === "done" && vault.any) await vault.forget(s.keep.site, true).catch(() => {});
   s.keep = s.who = null;
   try {
     if (s.finger?.pressed) await press(await tabOf(s), "mouseReleased", s.finger.x, s.finger.y, 0);
@@ -198,7 +198,8 @@ function onDialog(s, cdp, d) {
   const text = String(d.message || "").slice(0, 300);
   if (d.type === "alert") {
     cdp.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
-    if (text) { s.said = text; push(s, { t: "notice", text }).catch(() => {}); }
+    if (text && s.keep && s.login?.pass && FAILED.test(text)) refused(s);
+    if (text) { s.said = text; s.away = true; push(s, { t: "notice", text, calm: news(text) }).catch(() => {}); }
     return;
   }
   // Aside says yes to a site's question by itself, at once: the person at least gets to know what was asked.
@@ -267,45 +268,127 @@ function pumpFrames(s, conn) {
   }).catch(() => {});
 }
 
+// A page our script cannot read is shown as it is, and the person says when it is done. Tried again first: a page on its
+// way to the next one fails too, for a moment.
+async function readPage(t) {
+  for (let i = 0; i < 3; i++) {
+    try { return await t.eval(STATE_JS, 3000); } catch (e) { if (!/^EVAL/.test(e.message)) throw e; await sleep(150); }
+  }
+  const at = await t.eval(`({ url: location.href, host: location.host, secure: location.protocol === "https:", ready: document.readyState === "complete", since: performance.timeOrigin })`, 3000);
+  return { ...at, title: "", step: "screen", hard: true, fields: [], told: "", login: null, alerts: [], approve: false, asks: 2, rich: true, blocked: false, others: [], auto: false, pending: false, few: false, words: [], size: 0 };
+}
+
 async function readState(s) {
   const t = await tabOf(s);
-  const st = await t.eval(STATE_JS, 3000);
+  const st = await readPage(t);
   if (st.fields.length || (st.step === "screen" && !st.blocked)) s.had = true;
   if (st.ready) t.arrived(st.since);
   s.others = st.others;
   s.blocked = st.blocked;
   // The screen is also the way for a page with no fields we understand (a QR code, a keypad made of pictures).
-  st.empty = st.step === "none";
   if (!s.acted) s.before = [...new Set([...(s.before || []), ...st.words])];
-  st.proof = st.few && st.words.some((w) => !s.before?.includes(w));
+  st.proof = st.words.some((w) => !s.before?.includes(w));
+  // After the login, a page that asks for nothing: a list, a search box, boxes to tick in front of the mails.
+  st.empty = !st.asks && (st.step === "none" || (st.step === "screen" && st.few && s.acted && !st.hard && !st.approve && !st.blocked));
   if (st.approve) s.had = s.acted = true; // the person acts in another app; what follows is watched for
   if (!st.empty) s.unsure = false;
-  st.card = !!s.forcedScreen && /^(login|otp|form)$/.test(st.step); // the way back to nod's own fields
+  st.card = !!s.forcedScreen && /^(login|form)$/.test(st.step); // the way back to nod's own fields
   if (s.forcedScreen || (st.empty && (s.unsure || !(s.had && s.acted)))) st.step = "screen";
+  // Which step this is: the same as long as one of its boxes is there. A box covered for a moment by a list, or a
+  // CAPTCHA that is solved, makes no new one.
+  const boxes = st.fields.filter((f) => f.kind !== "captcha"), ids = boxes.map((f) => f.fid + f.kind), page = st.since + "|" + st.url.split("#")[0], h = s.here;
+  if (h && h.page === page && (h.hard || !st.hard) && (ids.length || h.ids.size ? ids.some((i) => h.ids.has(i)) : h.hard === st.hard)) { ids.forEach((i) => h.ids.add(i)); h.hard = st.hard; }
+  else s.here = { n: (h?.n || 0) + 1, page, hard: st.hard, ids: new Set(ids), at: Date.now() };
+  // Shown as the site shows it, it stays that way: what is typed there changes nothing. A page still being put together
+  // may change its mind, until the person touches it; and a card that made room for a check comes back after it.
+  const mine = ids.map((i) => st.since + "|" + i);
+  if (st.step === "screen" && !s.forcedScreen) { if (s.here.touched || Date.now() - s.here.at > 3000) mine.filter((i) => s.here.touched || !s.carded?.has(i)).forEach((i) => (s.asIs ||= new Set()).add(i)); }
+  else if (mine.some((i) => s.asIs?.has(i))) st.step = "screen";
+  // Words that were there before anything was sent on this step are no complaint about it. No box at all: the site is
+  // working on what was sent, the step may well come back.
+  const plain = (t) => t.replace(/\d+/g, "#"); // the time that is left counts down in it
+  // The site is working on what was sent and has locked a box or two meanwhile: still the same step. Not when one of
+  // them was covered all along.
+  st.held = !!s.filled && s.filled === s.here.n && st.pending && !s.covered && Date.now() - s.actedAt < 12000;
+  s.pending = st.pending;
+  const ask = !st.held && ["password", "otp"].find((k) => boxes.some((f) => f.kind === k)) || (!st.held && boxes.map((f) => f.kind + f.label).join("|"));
+  if (ask && !st.few && s.asked !== st.host + ask) { if (s.asked) s.filled = false; s.asked = st.host + ask; s.sentHere = false; } // another step: what was sent before is over
+  const news = st.alerts.map((a) => plain(a.t));
+  // Sent back to the login because the code was wrong: that is said on the next step, and is a complaint there too.
+  if (ask && !s.sentHere) { s.calmWords = st.alerts.filter((a) => !(s.acted && FAILED.test(a.t))).map((a) => plain(a.t)); s.calmOn = st.since; }
+  // Taken away and said again: said about what was sent now.
+  else if (ask && s.calmOn === st.since) s.calmWords = s.calmWords.filter((w) => news.includes(w));
+  const fresh = ask && st.alerts.find((a) => !s.calmWords?.includes(plain(a.t)) && a.t !== st.told);
+  st.calm = !fresh || (SENT.test(fresh.t) && !FAILED.test(fresh.t));
+  st.alert = (fresh || st.alerts.find((a) => a.seen && !a.soft))?.t || "";
+  // A complaint that fades away by itself stays on the card until the person has sent something again.
+  if (!st.calm) s.bad = { n: s.here.n, at: s.actedAt, t: st.alert };
+  else if (st.step !== "screen" && s.bad?.n === s.here.n && s.bad.at === s.actedAt) { st.alert = s.bad.t; st.calm = false; }
   s.kinds = Object.fromEntries(st.fields.map((f) => [f.fid, f]));
+  s.login = st.login && { ...st.login, url: st.url };
+  s.words = saidOn(st);
   firstLook(s, st);
-  st.sig = JSON.stringify([st.url, st.step, st.empty, st.alert, st.approve, st.blocked, st.fields.map((f) => [f.fid, f.label, f.kind]), !!s.unsure, st.card]);
+  st.sig = JSON.stringify([st.url, st.step, st.empty, plain(st.alert), st.calm, plain(st.told || ""), !!st.login?.pass, st.approve, st.blocked, st.fields.map((f) => [f.fid, f.label, f.kind]), !!s.unsure, st.card]);
   return st;
 }
+
+const FAILED = /맞지 ?않|틀렸|틀린|잘못(된|했|되었| 입력했| 입력하셨)|(일치|유효|올바르|가능)하지 ?않|올바르지|않습니다|않았|못했|틀려|다시 ?(로그인|입력|시도|확인)|실패|만료(됐|되|된)|초과(했|하|되|된)|없는 (계정|아이디|회원|번호)|찾을 수 없|incorrect|wrong|invalid|expired|fail|n.t (match|work|find|recogni|verify)|not (match|recogni|valid|correct|found)|try again|unable/i;
+const SENT = /보냈|보내 ?드|(발송|전송|로그인|인증|확인|등록|변경)(이|을|를)? ?(했|하였|되었|됐|완료)|\bsent\b|success/i;
+
+const news = (t) => SENT.test(t) && !FAILED.test(t); // "we have sent the code": no complaint
 
 async function show(s, st, extra = {}) {
   s.site = { url: st.url, host: st.host, title: st.title };
   s.step = st.step;
   s.shown = st.sig;
-  const { sig, empty, ready, url, pending, proof, few, words, size: _, auto, hard, since, ...view } = st;
-  if (keepable(st)) view.keep = (await vault.get(siteOf(url)).then((i) => (i ? "on" : "off"), () => "")) || undefined;
+  const { sig, empty, ready, url, pending, held, proof, few, words, size: _, auto, hard, since, alerts, asks, rich, login, ...view } = st;
+  // "Sign in automatically next time" stands under the card and under the site's own login page alike. As the person
+  // left it, or else as it is kept already. Not beside a CAPTCHA or a choice to make: they want the person each time.
+  const site = login?.pass && !login.choose && !hard && !st.fields.some((f) => f.kind === "captcha") ? siteOf(url) : null;
+  if (site && s.keepSite !== site) { s.keepOn = await vault.get(site).then((i) => !!i, () => null); s.keepSite = site; }
+  if (site && s.keepOn !== null) view.keep = s.keepOn ? "on" : "off";
   if (!s.phone?.open) return;
   // Another site than before (a login or payment page elsewhere): said out loud, not only in the address line.
   const page = s.tab + st.url.split("#")[0];
   if (page !== s.pageShown) { s.pageShown = page; s.pageNo = (s.pageNo || 0) + 1; } // another page: seen whole again
   const moved = s.hostShown && s.hostShown !== st.host ? st.host : "";
   s.hostShown = st.host;
-  if (st.step === "screen") await startLive(s); else await stopLive(s);
-  view.back = !!(await earlier(s)) && !!s.live;
-  await push(s, { t: "state", ...view, page: s.pageNo, moved, alert: s.said || st.alert, ...extra });
+  const screen = st.step === "screen";
+  if (!screen) st.fields.forEach((f) => (s.carded ||= new Set()).add(since + "|" + f.fid + f.kind));
+  // A new step (or a phone that just joined): the part of the page with the work is enlarged, once. The rest is up to
+  // the fingers; a phone that was only cut off for a moment knows the number and leaves its picture as it is.
+  if (screen && s.phone.aimedAt !== s.here.n) {
+    view.part = await aim(s, st.since);
+    if (s.aimKey !== s.here.n) { s.aimKey = s.here.n; s.aim = (s.aim || 0) + 1; }
+    s.phone.aimedAt = s.here.n;
+  }
+  view.aim = s.aim;
+  if (!screen) await stopLive(s);
+  view.back = !!(await earlier(s)) && screen;
+  // The site's own window with a message is closed at once, so it is not on the picture: said beside it.
+  await push(s, { t: "state", ...view, page: s.pageNo, moved, alert: s.said || st.alert, calm: s.said ? news(s.said) : st.calm, ...(s.said && screen ? { note: s.said } : {}), ...extra });
   s.said = "";
+  s.waits = false;
+  // Only then the pictures: the phone covers the picture when it hears of the step, and a still page sends just one.
+  if (screen) await startLive(s);
   if (s.live) await places(s);
 }
+
+async function aim(s, since) {
+  const t = await tabOf(s), stay = s.handled === since, still = s.here.touched && s.aimKey === s.here.n, part = await t.eval(AIM_JS(stay, still), 2000).catch(() => null);
+  if (!part?.frame) return part;
+  // A payment window in a frame, too wide for the phone: the part of it with the work. Not in a second: seen whole.
+  const within = async () => {
+    const h = await hit(s, t, part.x + part.w / 2, part.y + part.h / 2, false);
+    if (h.t === t && h.frameId === t.id) return null;
+    await h.t.eval(STATE_JS, 1000, h.frameId);
+    const p = await h.t.eval(AIM_JS(stay, still), 1000, h.frameId);
+    return p && !p.all && { ...p, x: p.x + h.x, y: p.y + h.y, fx: p.fx + h.x, fy: p.fy + h.y, nx: p.nx + h.x, vw: part.vw, vh: part.vh };
+  };
+  return (await Promise.race([within().catch(() => null), new Promise((r) => setTimeout(r, 1000))])) || part;
+}
+// The person has touched the page: from now on nothing scrolls it, or moves the enlarged part, by itself.
+function touched(s) { if (s.here) { s.here.touched = true; s.handled = +s.here.page.split("|")[0]; } }
 
 // The page before this one in the tab, but never further back than where the link began: that is the agent's work.
 async function earlier(s) {
@@ -321,8 +404,11 @@ async function places(s) {
   if (list) s.real = real; // the window may have changed at the computer
   const key = JSON.stringify(list);
   if (!list || key === s.phone?.placesKey) return;
+  const moved = !!s.phone?.placesKey && s.phone.aimedAt === s.here?.n && !s.here.touched && (s.here.again = (s.here.again || 0) + 1) < 6;
   if (s.phone) s.phone.placesKey = key;
   await push(s, { t: "places", list });
+  // A banner that came late has pushed the boxes away, or the window has another size: the enlarged part goes along.
+  if (moved) await push(s, { t: "aim", aim: ++s.aim, part: await aim(s, +s.here.page.split("|")[0]) });
 }
 
 // What the phone should show for this page when it joins.
@@ -350,14 +436,8 @@ async function sendState(s) {
 }
 
 // ---- signing in with a login the user chose to keep --------------------------------------------------------------
-// The two boxes of a login form: exactly one password (two are a sign-up or a change of password), and the id if it is
-// clear which box that is. Otherwise null, and the person does it.
-function loginBoxes(st) {
-  const pass = st.fields.filter((f) => f.kind === "password"), ids = st.fields.filter((f) => f.kind === "username"), texts = st.fields.filter((f) => f.kind === "text" && !f.secret);
-  if (st.step !== "login" || pass.length !== 1 || ids.length > 1 || (!ids.length && texts.length > 1)) return null;
-  return { pass: pass[0], user: ids[0] || texts[0] || null };
-}
-const keepable = (st) => !!loginBoxes(st) && !!siteOf(st.url);
+// The boxes of the page's login (loginOf in page.mjs), or null: the person does it.
+const loginBoxes = (s, st) => (st.login?.pass ? { pass: s.kinds[st.login.pass], user: s.kinds[st.login.user] || null } : null);
 const pathIn = (u) => { try { return new URL(u).pathname; } catch { return ""; } };
 
 // "done": signed in, no link needed. "rest": something only the person can do is left (a code, a CAPTCHA, an approval).
@@ -365,7 +445,7 @@ const pathIn = (u) => { try { return new URL(u).pathname; } catch { return ""; }
 // never locked by repeated tries. "gone": the window closed. "": nothing was typed. Values are never logged or returned.
 async function signIn(s) {
   if (!vault.any) return "";
-  let sent = "", at = 0, sig = null, since = 0, before = "", from = "", site = null, userDone = false;
+  let sent = "", at = 0, sig = null, since = 0, before = "", from = "", site = null, userDone = false, both = false;
   const end = Date.now() + 40000;
   const t = await tabOf(s);
   while (Date.now() < end) {
@@ -375,24 +455,27 @@ async function signIn(s) {
     if (!st && t.closed && (await browserOf(s).openNow().catch(() => null))?.every((x) => x.targetId !== s.tab)) return "gone";
     if (!st) continue;
     if (st.sig !== sig) { sig = st.sig; since = Date.now(); continue; }
-    const still = Date.now() - since, boxes = loginBoxes(st), alert = s.said || (st.alert !== before ? st.alert : "");
+    const still = Date.now() - since, boxes = loginBoxes(s, st), alert = s.said || (st.alert !== before ? st.alert : "");
     if (!sent) {
       if (!st.ready || still < 400) { if (Date.now() - end > -25000) return ""; continue; }
-      if (st.hard) return "";
+      if (st.hard || st.login?.choose || st.fields.some((f) => f.kind === "captcha")) return "";
       const item = await vault.get(siteOf(st.url)).catch((e) => (log("saved logins not readable: " + e.message), null));
       if (!item || item.bad || (site && site !== siteOf(st.url))) return "";
       // An id alone is typed only on the very page where the user typed it: elsewhere it may be a newsletter box.
-      const idOnly = !userDone && st.step === "form" && st.fields.length === 1 && st.fields[0].kind === "username" && item.user && item.idPath === pathIn(st.url);
+      const idOnly = !userDone && st.login && !boxes && item.user && item.idPath === pathIn(st.url);
       if (!boxes && !idOnly) { if (userDone && still < 8000) continue; return ""; }
-      site = siteOf(st.url); before = st.alert; from = st.url; s.said = "";
-      const list = idOnly ? [[st.fields[0], item.user]] : [...(boxes.user && item.user && boxes.user.value !== item.user ? [[boxes.user, item.user]] : []), [boxes.pass, item.pass]];
+      site = siteOf(st.url); before = st.alert; from = st.url; s.said = ""; both = !!boxes?.user;
+      const list = idOnly ? [[s.kinds[st.login.user], item.user]] : [...(boxes.user && item.user && boxes.user.value !== item.user ? [[boxes.user, item.user]] : []), [boxes.pass, item.pass]];
       if (!(await typeIn(s, t, list, new URL(site).host))) return "";
       acted(s);
       if (idOnly) { userDone = true; sig = null; continue; }
       sent = "yes"; at = Date.now(); sig = null;
       continue;
     }
-    if (boxes || st.fields.some((f) => f.kind === "password")) {
+    // The same login once more, or one password and a complaint. Two or three: a new password is wanted. With a CAPTCHA
+    // and no word about the password, that is what the site wants.
+    const wrong = alert && FAILED.test(alert);
+    if ((boxes ? !!boxes.user === both || alert : alert && st.fields.filter((f) => f.kind === "password").length === 1) && (!st.hard || wrong)) {
       if ((alert && still > 1000) || Date.now() - at > 12000) {
         await vault.spoil(site).catch(() => {});
         await t.eval(CLEAR_JS, 2000).catch(() => {});
@@ -402,8 +485,8 @@ async function signIn(s) {
       continue;
     }
     if (still < 1500 || !st.ready || st.pending || !t.quiet(800)) continue;
-    if (st.hard || st.approve || st.blocked || st.fields.some((f) => f.secret)) return "rest";
-    if (st.proof || st.url.split("#")[0] !== from.split("#")[0]) return "done";
+    if (st.hard || st.approve || st.blocked || st.asks === 2 || st.fields.some((f) => f.secret) || wrong) return "rest";
+    if (st.proof || st.url.split("#")[0] !== from.split("#")[0]) return "done"; // a choice or a button to go on: the agent can do that
     if (still > 3500) return "rest"; // no evidence: the person looks
   }
   return sent ? "rest" : "";
@@ -417,7 +500,7 @@ function watch(s) {
   s.watching = true;
   s.watch = setInterval(() => {
     if (s.looking || s.dialog || s.busy || s.done) return; // goes on without the phone: it is in another app for the approval
-    if (Date.now() - (s.actedAt || 0) > 8000 && Date.now() - (s.lookedAt || 0) < 2000) return;
+    if (Date.now() - (s.actedAt || 0) > (s.filled ? 20000 : 8000) && Date.now() - (s.lookedAt || 0) < 2000) return;
     s.looking = true;
     s.lookedAt = Date.now();
     look(s).catch((e) => log("look failed: " + e.message)).finally(() => { s.looking = false; });
@@ -425,14 +508,22 @@ function watch(s) {
   s.watch.unref?.();
 }
 
-function acted(s) { s.acted = true; s.unsure = false; s.back0 = false; s.actedAt = Date.now(); s.told = false; s.same = 0; s.lastSig = null; }
+function acted(s) { s.said = ""; s.shut = false; s.sentHere = s.acted = true; s.unsure = false; s.back0 = false; s.actedAt = Date.now(); s.told = s.away = false; s.same = 0; s.lastSig = null; }
 
+const LOOK = "화면을 보고, 다 됐으면 '다 했어요'를 눌러 주세요. 할 일이 남았으면 이어서 하면 돼요.";
 async function look(s) {
   if (await followWindows(s)) return;
   let st;
-  try { st = await readState(s); s.misses = 0; } catch (e) {
+  try { st = await readState(s); s.misses = 0; s.hangs = false; } catch (e) {
     if (s.dialog || s.done || !s.phone?.open) { s.misses = 0; return; }
     if (!/TIMEOUT/.test(e.message)) return; // moving to another page: look again
+    if (s.live) s.shown = null; // what is said now goes with the next good look
+    // Sent, and the site has not answered yet: nothing is frozen, and a new tab would only lose the way so far.
+    if (s.cdp?.leaving && Date.now() - s.cdp.leaving < 60000) {
+      if (!s.hangs) push(s, { t: "busy", text: "사이트의 답을 기다리고 있어요. 잠시만 기다려 주세요." });
+      s.hangs = true; s.misses = 0;
+      return;
+    }
     // Not answering. Once: say so. Twice: replace the tab (a page busy for a moment keeps what the user typed).
     s.misses = (s.misses || 0) + 1;
     if (s.misses === 1) return push(s, { t: "busy", text: "화면이 멈춰서 다시 불러오고 있어요. 잠시만 기다려 주세요." });
@@ -440,34 +531,45 @@ async function look(s) {
     return reopen(s);
   }
   if (s.live && Date.now() - s.lastFrame >= 4000) film(s, s.cdp).catch(() => {});
-  if (st.sig !== s.lastSig) { s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
+  if (st.sig !== s.lastSig) { if (st.sig !== s.shown) s.away = true; s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
   s.same++;
   const since = Date.now() - (s.actedAt || 0);
+  // The site asks for that very login again and says that something was wrong, or still asks for it seconds later: it did
+  // not go through, so there is nothing to keep or drop.
+  if (s.keep && !st.hard && st.login?.pass && siteOf(st.url) === s.keep.site && (st.calm ? !!st.login.user === s.keep.both : saidOn(st) !== s.keep.said) && (!st.calm || (since > 3000 && !st.pending && s.cdp.quiet(400)))) refused(s);
   // The fields the user worked on are gone. That alone is not "done": the site may be thinking, or the next step may be
   // on its way. Done needs a page that has come to rest and evidence that it went through; without evidence the
   // person decides, on the live screen.
   if (st.empty && s.had && s.acted && !s.undone) {
+    if (s.unsure && st.sig === s.shown) return; // said already
     const still = Date.now() - s.sameAt;
-    if (!st.ready || st.pending || !s.cdp.quiet(800)) {
-      if (still > 12000 && s.phone?.open) { s.unsure = true; return show(s, { ...st, step: "screen" }, { note: "사이트가 오래 걸리고 있어요. 화면을 보고 다 됐으면 '다 했어요'를 눌러 주세요." }); }
+    // A page that keeps asking its server for news is never quiet: the evidence and five still seconds will do.
+    if (!st.ready || st.pending || (!s.cdp.quiet(800) && !(st.proof && still > 5000))) {
+      if (still > 12000 && s.phone?.open) { s.unsure = true; return show(s, { ...st, step: "screen" }, { calm: true, note: "사이트가 오래 걸리고 있어요. 화면을 보고 다 됐으면 '다 했어요'를 눌러 주세요." }); }
       return;
     }
     const elsewhere = s.typedHost && s.typedHost !== st.host && st.size > 100; // back on the site that asked for the login
-    if (still >= 1500 && (st.proof || elsewhere || s.back0)) {
+    if (still >= 1500 && (st.proof || ((elsewhere || s.back0) && !st.rich))) {
       s.site = { url: st.url, host: st.host, title: st.title };
       finish(s, "done");
-      return push(s, { t: "done", host: st.host, kept: !!s.keep?.item });
+      return push(s, { t: "done", host: st.host, kept: !!s.keep?.on });
     }
-    if (still >= 2500 && s.phone?.open) { s.unsure = true; return show(s, { ...st, step: "screen" }, { note: "화면을 보고, 다 됐으면 '다 했어요'를 눌러 주세요. 할 일이 남았으면 이어서 하면 돼요." }); }
+    if (still >= 2500 && s.phone?.open) { s.unsure = true; return show(s, { ...st, step: "screen" }, { calm: true, note: LOOK }); }
     return;
   }
   if (s.live) await places(s);
-  if (st.sig !== s.shown) return show(s, st);
+  if (st.held) return;
+  if (st.sig !== s.shown || (s.waits && !s.filled)) return show(s, st); // the same card again, after another step in between: it still says "checking"
+  // By all signs the login went through, but there are boxes on the page, or it seems to ask for something: the person
+  // says whether that was all.
+  if (s.acted && st.proof && st.step === "screen" && !st.hard && !st.approve && !st.blocked && !s.said && !st.alert && s.hinted !== s.here.n) { s.hinted = s.here.n; return show(s, st, { calm: true, note: LOOK }); }
   // Sent, and seconds later the page still asks for the same thing without saying why.
-  if (s.filled && !s.told && since > 4000) {
+  // Before that when the site has moved and is back with a complaint; later when its answer is still on the way.
+  if (s.filled && !s.told && ((s.away && (s.said || (st.alert && !st.calm))) || (since > 4000 && (since > 12000 || ((!st.pending || s.covered) && s.cdp.quiet(400)))))) {
     s.told = true;
     s.filled = false;
-    return show(s, st, st.step === "screen" || s.said || st.alert ? {} : { note: "아직 다음 화면으로 넘어가지 않았어요. 넣은 내용이 맞는지 확인하고 다시 해 주세요." });
+    if (st.step === "screen" && !s.said) return; // the page itself is on the phone, with all there is to say about it
+    return show(s, st, s.said || st.alert ? {} : { calm: false, note: "아직 다음 화면으로 넘어가지 않았어요. 넣은 내용이 맞는지 확인하고 다시 해 주세요." });
   }
 }
 
@@ -489,7 +591,7 @@ async function follow(s) {
       finish(s, from ? "closed" : "failed", "tab-closed");
       return true;
     }
-    s.back0 = true; // the login window closed itself after the user worked in it
+    s.back0 = !s.shut; // the login window closed itself after the user worked in it
   }
   if (!to) return false;
   await stopLive(s);
@@ -554,7 +656,7 @@ async function openAnew(s) {
   let st = null;
   for (let i = 0; i < 25 && !(st?.ready && st.url !== "about:blank"); i++) { await sleep(300); st = await readState(s).catch(() => null); }
   if (!st) return;
-  await show(s, st, { note: before !== st.step ? "화면이 멈춰서 같은 페이지를 새로 열었어요. 하던 단계가 처음으로 돌아갔어요. 다시 해 주세요." : "화면이 멈춰서 같은 페이지를 새로 열었어요. 넣던 내용이 있으면 다시 넣어 주세요." });
+  await show(s, st, { calm: true, note: before !== st.step ? "화면이 멈춰서 같은 페이지를 새로 열었어요. 하던 단계가 처음으로 돌아갔어요. 다시 해 주세요." : "화면이 멈춰서 같은 페이지를 새로 열었어요. 넣던 내용이 있으면 다시 넣어 주세요." });
 }
 
 // ---- live screen (CAPTCHA, keypads, anything a card cannot do) -------------------------------------------------
@@ -608,21 +710,21 @@ async function key(t, k) {
   await t.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
 // What is under a point, looking through frames: { t, frameId, info } where t and frameId say where to run code.
-async function hit(s, t, x, y) {
-  let at = { t, frameId: t.id, info: await t.eval(HIT_JS(x, y), 3000) };
+async function hit(s, t, x, y, keep = true) {
+  let at = { t, frameId: t.id, x: 0, y: 0, info: await t.eval(HIT_JS(x, y, keep), 3000) };
   for (let depth = 0; at.info.kind === "frame" && depth < 4; depth++) {
     x -= at.info.x; y -= at.info.y;
     try {
       const frameId = await at.t.frameOf(at.frameId);
       let ft = at.t;
-      let info = await ft.eval(HIT_JS(x, y), 3000, frameId).catch(() => null);
+      let info = await ft.eval(HIT_JS(x, y, keep), 3000, frameId).catch(() => null);
       if (!info) { // a frame from another site runs in its own process
         s.frames ||= new Map();
         ft = s.frames.get(frameId);
         if (!ft || ft.closed) { ft = await browserOf(s).attach(frameId); s.frames.set(frameId, ft); }
-        info = await ft.eval(HIT_JS(x, y), 3000);
+        info = await ft.eval(HIT_JS(x, y, keep), 3000);
       }
-      at = { t: ft, frameId, info };
+      at = { t: ft, frameId, x: at.x + at.info.x, y: at.y + at.info.y, info };
     } catch { break; }
   }
   return at;
@@ -631,8 +733,11 @@ const point = (s, m) => [unit(m.x) * s.real.width, unit(m.y) * s.real.height];
 const press = (t, type, x, y, buttons) => t.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
 
 // One character as a key press: code boxes often listen for keys, not for text.
+const UPPER = ")!@#$%^&*(", MARKS = [[";:", 186, "Semicolon"], ["=+", 187, "Equal"], [",<", 188, "Comma"], ["-_", 189, "Minus"], [".>", 190, "Period"], ["/?", 191, "Slash"], ["`~", 192, "Backquote"], ["[{", 219, "BracketLeft"], ["\\|", 220, "Backslash"], ["]}", 221, "BracketRight"], ["'\"", 222, "Quote"]];
 async function typeKey(t, c) {
-  const digit = /^[0-9]$/.test(c), base = { key: c, ...(digit ? { code: "Digit" + c, windowsVirtualKeyCode: 48 + +c } : {}) };
+  const up = c.toUpperCase(), n = /[0-9]/.test(c) ? +c : UPPER.indexOf(c), mark = MARKS.find((m) => m[0].includes(c));
+  const [vk, code, shift] = /[A-Z]/.test(up) ? [up.charCodeAt(0), "Key" + up, c === up] : n >= 0 ? [48 + n, "Digit" + n, !/[0-9]/.test(c)] : mark ? [mark[1], mark[2], c === mark[0][1]] : [0, "", false];
+  const base = { key: c, ...(vk ? { code, windowsVirtualKeyCode: vk, modifiers: shift ? 8 : 0 } : {}) };
   await t.send("Input.dispatchKeyEvent", { type: "keyDown", ...base, text: c, unmodifiedText: c });
   await t.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
 }
@@ -642,42 +747,59 @@ const unit = (n) => Math.min(1, Math.max(0, Number(n) || 0));
 // Types into the page's boxes and sends the form. Nothing is typed unless every field is still the one that was seen,
 // and each is checked again right before its text goes in. false: the page changed. Never logged.
 async function typeIn(s, t, list, host, sent = () => {}) {
-  const focus = (f, i = 0) => t.eval(FOCUS_JS(f.fid, i, host, f.kind), 5000);
+  const focus = (f) => t.eval(FOCUS_JS(f.fid, host, f.kind), 5000);
   for (const [f] of list) if ((await focus(f)).no) return false;
   s.typedHost = host;
   for (const [f, v] of list) {
     const at = await focus(f);
     if (at.no) return false;
     await mouse(t, at.x, at.y);
-    if (f.kind === "otp") {
-      const chars = [...v.replace(/\s/g, "")].slice(0, f.split || 12);
-      for (let i = 0; i < chars.length; i++) {
-        if ((f.split || i === 0) && (await focus(f, f.split ? i : 0)).no) break; // sent by itself after the last one
-        await typeKey(t, chars[i]);
-      }
-      continue;
-    }
     if ((await focus(f)).no) return false;
     await t.send("Input.insertText", { text: v });
   }
   await sent();
   const last = list.at(-1)[0];
-  const b = await t.eval(SUBMIT_JS(last.fid), 5000).catch(() => null);
+  const b = await t.eval(SUBMIT_JS(last.fid, last.kind), 5000).catch(() => null);
   if (b) await mouse(t, b.x, b.y);
-  else if (last.kind !== "otp" || !(await focus(last, 0)).no) await key(t, "Enter");
+  else await key(t, "Enter");
   return true;
 }
 
-// The user ticked "sign in by itself next time" (or unticked it) on the card. Held in memory until the login is through.
-function remember(s, list, on) {
-  const url = s.site?.url, site = siteOf(url), of = (k) => list.find(([f]) => f.kind === k);
-  const pass = of("password"), id = of("username") || list.find(([f]) => f.kind === "text" && !f.secret);
-  if (!pass) { if (id && list.length === 1 && site) s.who = { site, user: id[1], idPath: pathIn(url) }; return; }
-  s.keep = null;
-  if (!site) return;
-  if (!on) { s.keep = { site, drop: true }; return; }
+// What the person sends off, from the card or on the site's own page, and whether nod may keep it ("sign in automatically
+// next time"; null: they were not asked). Held in memory until the login is through.
+function remember(s, url, user, pass, on) {
+  const site = siteOf(url);
+  if (pass === null) { if (site && user) s.who = { site, user, idPath: pathIn(url) }; return; } // the id alone: the password comes next
   const who = s.who?.site === site ? s.who : null;
-  s.keep = { site, item: { user: id ? id[1] : who?.user || "", idPath: who?.idPath, pass: pass[1] } };
+  // A password alone, after a login with its id has gone through: asked once more, or for something else.
+  if (!user && s.keep?.both && s.keep.site === site) return;
+  s.keep = site && { site, on, both: !!user, said: s.words, item: { user: user || who?.user || "", idPath: who?.idPath, pass } };
+}
+const saidOn = (st) => st.since + st.alert;
+function refused(s) {
+  if (s.keep.both) s.who = { site: s.keep.site, user: s.keep.item.user }; // the password alone may be asked for again
+  s.keep = null;
+}
+// On the site's own page: looked at right before what may send it off, for the site may empty its boxes then.
+async function noteLogin(s, t) {
+  const l = s.live && s.login, v = l && (await t.eval(LOGIN_JS(l), 2000).catch(() => null));
+  if (v && (l.pass ? v.pass : v.user)) remember(s, l.url, v.user, l.pass ? v.pass : null, s.keepOn);
+}
+// Right before something is pressed there. Another way in ("Log in with Google", a QR code, a new password), or none after
+// all: what stands in the boxes is not what the person gets in with.
+const CANCEL = /^(취소|닫기|cancel|close|[x×✕])$/i;
+const WAY = /다른 (방법|계정|아이디)|qr|큐알|일회용|간편 ?로그인|지문|패스키|passkey|인증서|\bsso\b|another|other (way|account)|instead|비회원|guest|찾기|잊|forgot|reset|재설정|가입|sign ?up|register|(?<!이메일|메일|아이디|비밀번호|번호)(으로|로) ?(로그인|시작|계속)|with (?!e-?mail|(your )?password)/i;
+const FIRMS = Object.fromEntries(`구글 google 카카오 kakao 네이버 naver 애플 apple 페이스북 facebook 마이크로소프트 microsoft 깃허브 github 토스 toss 페이코 payco`.match(/\S+ \S+/g).map((x) => x.split(" ")));
+const FIRM = new RegExp(`(?<![가-힣])(${Object.keys(FIRMS).join("|")})|\\b(${Object.values(FIRMS).join("|")})\\b`, "i");
+function otherWay(s, { word = "", own }) {
+  const f = FIRM.exec(word)?.[0].toLowerCase(), firm = f && (FIRMS[f] || f);
+  return CANCEL.test(word) || (!!firm && !s.site?.host.includes(firm)) || (!own && WAY.test(word));
+}
+async function pressing(s, t, info) {
+  if (otherWay(s, info)) s.keep = null;
+  else if (info.sends) await noteLogin(s, t);
+  acted(s);
+  s.shut = CANCEL.test(info.word || "");
 }
 
 async function handle(s, m) {
@@ -690,13 +812,17 @@ async function handle(s, m) {
         s.shown = null; s.lastSig = null; s.lookedAt = 0; s.actedAt = Date.now();
         await push(s, { t: "redo" });
         const st = await readState(s).catch(() => null);
-        if (st && st.step !== "none") await show(s, st, { note: "화면이 바뀌어서 아무것도 넣지 않았어요. 다시 확인하고 넣어 주세요." });
+        if (st && st.step !== "none") await show(s, st, { calm: false, note: "화면이 바뀌어서 아무것도 넣지 않았어요. 다시 확인하고 넣어 주세요." });
       };
       if (!list.length || list.length !== Object.keys(m.values || {}).length) return refuse();
-      const before = s.site;
-      if (!(await typeIn(s, t, list, m.host, () => { acted(s); s.filled = true; if (before?.host === m.host) remember(s, list, m.keep === true); return push(s, { t: "got" }); }))) return refuse();
+      const before = s.site, of = (k) => list.find(([f]) => f.kind === k)?.[1], user = of("username") || list.find(([f]) => f.kind === "text" && !f.secret)?.[1] || "";
+      if (!(await typeIn(s, t, list, m.host, () => { s.covered = s.pending; acted(s); s.filled = s.here?.n || 1; s.waits = true; if (before?.host === m.host) remember(s, before.url, user, of("password") ?? null, s.keepOn === null ? null : m.keep === true); return push(s, { t: "got" }); }))) return refuse();
       return;
     }
+    case "keep":
+      s.keepOn = m.on === true;
+      if (s.keep) s.keep.on = s.keepOn; // on its way already
+      return;
     case "screen":
       s.forcedScreen = true;
       return show(s, await readState(s));
@@ -717,7 +843,7 @@ async function handle(s, m) {
       if (!h.info.text) enter(s); // a button, a link, a key of a keypad drawn on the page
       // A list or a calendar opens as a window of the computer, which the phone cannot see: use the phone's own.
       if (h.info.kind === "select" || h.info.kind === "date") return push(s, { t: "pick", ...h.info });
-      acted(s);
+      await pressing(s, t, h.info);
       await press(t, "mouseMoved", x, y, 0);
       await press(t, "mousePressed", x, y, 1);
       await sleep(Math.min(250, Math.max(40, Number(m.ms) || 60))); // as long as the finger was down
@@ -725,8 +851,12 @@ async function handle(s, m) {
       await sleep(120);
       if (s.dialog) return;
       places(s).catch(() => {});
+      // A button that leads on: until the next page is there nothing answers, and the person may say something meanwhile.
+      if (h.info.sends) return void h.t.eval(FOCUSED_JS, 3000, h.frameId).catch(() => ({ field: false })).then((f) => push(s, { t: "focus", i: m.i, ...f })).catch(() => {});
       if (h.info.kind === "frame" && s.at === "ego") return push(s, { t: "focus", i: m.i, ...(await h.t.send("Nod.fieldInFrame", { frameId: await h.t.frameOf(h.frameId) }, 3000).catch(() => ({ field: false }))) });
-      return push(s, { t: "focus", i: m.i, ...(await h.t.eval(FOCUSED_JS, 3000, h.frameId).catch(() => ({ field: false }))) });
+      const f = await h.t.eval(FOCUSED_JS, 3000, h.frameId).catch(() => ({ field: false }));
+      s.cell = f.cell;
+      return push(s, { t: "focus", i: m.i, ...f });
     }
     case "pick":
       if (s.picked) { acted(s); await s.picked.t.eval(PICK_JS(m.value), 3000, s.picked.frameId); }
@@ -736,6 +866,7 @@ async function handle(s, m) {
     case "down": {
       if (!s.live) return;
       const [x, y] = point(s, m);
+      touched(s);
       s.finger = { x, y, sx: x, sy: y, drag: (await hit(s, t, x, y)).info.kind === "drag", pressed: false };
       if (s.finger.drag) return push(s, { t: "drag" }); // the finger moves this, not the enlarged picture
       return;
@@ -760,26 +891,38 @@ async function handle(s, m) {
       s.finger = null;
       if (f && !f.pressed) setTimeout(() => places(s).catch(() => {}), 250);
       if (!f?.pressed) return;
-      acted(s);
+      await pressing(s, t, f.drag ? {} : (await hit(s, t, f.x, f.y)).info);
       return press(t, "mouseReleased", f.x, f.y, 0);
     }
     case "edit": // what changed in the phone's own text box: some characters taken off the end, some added
       if (!s.live) return;
+      touched(s);
+      s.said = "";
       for (let i = Math.min(200, Number(m.del) || 0); i > 0; i--) await key(t, "Backspace");
-      if (m.s) await t.send("Input.insertText", { text: String(m.s).slice(0, 1000) });
+      // Letters and digits as key presses: boxes that move on to the next one often listen for keys, not for text.
+      if (/^[!-~]{1,12}$/.test(m.s || "")) {
+        const whole = m.s.length > 3 && (s.cell || /^\d{4,8}$/.test(m.s)); // at once: the cursor needs a moment to move on
+        for (const [i, c] of [...m.s].entries()) {
+          if (s.cell || (whole && !i)) await (s.picked?.t || t).eval(ROOM_JS(whole && !i), 1000, s.picked?.frameId).catch(() => {});
+          await typeKey(t, c);
+          if (whole) await sleep(70);
+        }
+      }
+      else if (m.s) await t.send("Input.insertText", { text: String(m.s).slice(0, 1000) });
       return;
     case "file":
       return upload(s, m);
     case "key":
-      if (m.k === "Enter") acted(s);
+      if (m.k === "Enter") { await noteLogin(s, t); acted(s); }
       if (s.live) await key(t, m.k);
       return;
     case "scroll":
       if (s.live) await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: s.real.width / 2, y: s.real.height / 2, deltaX: 0, deltaY: Math.max(-2000, Math.min(2000, Number(m.dy) || 0)) });
       return;
     case "done":
+      if (s.keep && s.login?.pass && (await t.eval(LOGIN_JS(s.login), 1500).catch(() => null))?.asked) s.keep = null; // the login stands there still
       finish(s, "done");
-      return push(s, { t: "done", kept: !!s.keep?.item });
+      return push(s, { t: "done", kept: !!s.keep?.on });
     case "cant":
       return s.blocked ? finish(s, "failed", s.blocked) : finish(s, "cancelled", "user");
   }
@@ -926,7 +1069,7 @@ function onPhone(conn) {
       saveSessions();
       // Which kind of device, and four letters that tell whether it is the same one as before: enough to answer "who was that?".
       log(`phone joined (${origin(s.site?.url)}) from ${conn.kind || "?"}, device ${d.slice(0, 4)}`);
-      if (s.done) return push(s, { t: "done", kept: !!s.keep?.item });
+      if (s.done) return push(s, { t: "done", kept: !!s.keep?.on });
       if (s.dialog) { s.joining = true; return push(s, s.dialog.ask); } // the page is stopped by its own question
       return sendState(s);
     }
@@ -936,6 +1079,7 @@ function onPhone(conn) {
       s.done = false;
       s.last = Date.now();
       s.forcedScreen = s.undone = true; // our guess was wrong: from here the user says when it is over
+      conn.lastShot = null; // the phone has put the picture away
       saveSessions();
       return sendState(s);
     }

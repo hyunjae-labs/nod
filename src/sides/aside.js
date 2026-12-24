@@ -61,7 +61,7 @@ const frameOf = async (p, id, target) => {
 };
 const inside = async (p, id, target) => {
   const f = await frameOf(p, id, target);
-  const i = await f.evaluate("(() => { const w = window.__pick && window.__pick.contentWindow; for (let i = 0; i < frames.length; i++) if (w && frames[i] === w) return i; return -1; })()");
+  const i = await f.evaluate("(() => { const w = window.__frame && window.__frame.contentWindow; for (let i = 0; i < frames.length; i++) if (w && frames[i] === w) return i; return -1; })()");
   if (i < 0) throw new Error("NO_FRAME");
   return "F" + [await f.evaluate(WAY), i].filter((x) => x !== "").join(".");
 };
@@ -70,7 +70,7 @@ const AS = {
   "Page.createIsolatedWorld": async (p, q, target) => { await frameOf(p, q.frameId, target); p.worlds ||= [null]; let i = p.worlds.indexOf(q.frameId); if (i < 0) i = p.worlds.push(q.frameId) - 1; return { executionContextId: i }; },
   "Runtime.evaluate": async (p, q, target) => {
     const f = q.contextId ? await frameOf(p, p.worlds?.[q.contextId], target) : p.page;
-    if (q.expression === "window.__pick" && !q.returnByValue) return { result: { objectId: String(q.contextId) } };
+    if (q.expression === "window.__frame" && !q.returnByValue) return { result: { objectId: String(q.contextId) } };
     try { const value = await f.evaluate(q.expression); return { result: { type: typeof value, value } }; } catch (e) {
       if (/dialog open|closed|detached|destroyed/i.test(String(e))) throw e;
       return { result: {}, exceptionDetails: { text: String(e?.message || e) } };

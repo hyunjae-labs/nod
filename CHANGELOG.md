@@ -4,6 +4,37 @@
 
 What changes for people who use nod, from 2.7.10 on. For earlier versions see the [commits](https://github.com/hyunjae-labs/nod/commits/main).
 
+## [2.8.0] - 2026-12-24
+
+**Codes, checks and payments are now done on the site's own page, enlarged where the work is. Only the login keeps nod's own boxes.**
+
+### What was wrong
+
+For a code nod drew a box of its own, without what stood around it on the page. When a site showed the last digits of a phone number and asked for the missing ones, the phone showed only a box for a code, and it was hard to tell what to type. Pages that were shown as they are came up small.
+
+### How it is fixed
+
+- For a code, a phone number to confirm, a CAPTCHA, a keypad or a payment you see the site's own page, with the part that needs you enlarged from the start. Pinch to see the rest. A code you have copied goes in with "Paste", at the top while you type; from a whole message it takes only the code.
+- A login with an id and a password keeps nod's two boxes. When the page wants more than that (a company code, a CAPTCHA), you see the page.
+- "Sign in automatically next time" is now below the site's own login page too, so a login typed there can also be saved. It is saved once it has gone through. Card numbers, payment passwords and codes are never saved.
+
+### Also fixed
+
+- nod no longer says that it is done while the site still asks for something after the login (terms, a way to verify), when a login window was cancelled, or on an error page. It ends by itself also when the next page has a search box.
+- A saved login is no longer typed into another password box of the same site, such as the one that confirms an order. It also stays saved when the site asks for a new password after it.
+- A site that takes long to answer gets up to a minute, and the phone says that it is waiting. Before, nod could take the page for stuck and load it again.
+- Only what the site says went wrong is red. Other notices, such as "We sent you a code", are gray. When one appears, the picture stays in place under your finger.
+- The keyboard opens on PIN boxes drawn as dots. Codes with letters or more than six digits go in whole, also over a wrong code that is still there.
+- "I'm not done yet" brings the page back. It could stay at "Loading the page".
+
+### Changed
+
+- When the nod program is older than the skill, Claude installs it again. An update of the plugin now brings both.
+
+### How to update
+
+In a terminal, run `claude plugin marketplace update` and then `claude plugin update nod@nod`. The next time Claude uses nod in a new session, it brings the program up to date.
+
 ## [2.7.10] - 2026-12-24
 
 **Even when you say "just ask me here", Claude does not ask for your password in the chat. It sends a link to your phone.**

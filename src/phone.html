@@ -27,10 +27,6 @@ h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margi
 .box input:focus-visible{outline:none}
 .box input::placeholder{color:#adb5bd}
 .box button{border:0;background:none;color:var(--blue);font:inherit;font-size:.9375rem;font-weight:600;min-height:44px;padding:0 10px;flex:none}
-.otp{position:relative;display:flex;gap:8px}
-.otp .cell{flex:1;aspect-ratio:.85;max-height:72px;border-radius:14px;background:var(--field);display:grid;place-items:center;font-size:1.75rem;font-weight:700;border:2px solid transparent}
-.otp .cell.on{background:var(--bg);border-color:var(--blue)}
-.otp input{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;color:transparent;caret-color:transparent;border:0;background:none}
 .grow{flex:1 1 auto;min-height:8px}
 .cta{display:block;width:100%;min-height:58px;border:0;border-radius:16px;background:var(--blue);color:#fff;font:inherit;font-size:1.125rem;font-weight:700;letter-spacing:-.2px;padding:12px}
 .cta:disabled{opacity:.5}
@@ -39,6 +35,7 @@ h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margi
 .keep[hidden]{display:none}
 .keep input{width:24px;height:24px;flex:none;margin:0;accent-color:var(--blue)}
 .keep small{display:block;color:var(--sub);font-size:.875rem}
+#s-screen .keep{flex:none;line-height:1.4}
 .bar{display:flex;gap:8px}.bar:not(:has(button:not([hidden]))){display:none}
 .bar button{min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--field);color:var(--ink);font:inherit;font-size:.95rem;font-weight:700}
 .bar button[hidden]{display:none}
@@ -47,12 +44,16 @@ h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margi
 .note{font-size:.875rem;color:var(--sub);text-align:center;overflow-wrap:anywhere}
 .alert{background:#fdecee;color:#c0213a;border-radius:12px;padding:10px 12px;font-size:.9375rem;overflow-wrap:anywhere}
 @media (prefers-color-scheme:dark){.alert{background:#3a1d22;color:#ff8a99}}
+.alert.calm{background:var(--soft);color:var(--sub)}
+#card-told{margin-top:-8px}
 .hint[hidden]{display:none!important}.hint{display:flex;gap:8px;align-items:flex-start;background:var(--hint);border:1px solid var(--hint-line);border-radius:12px;padding:10px 12px;font-size:.9375rem}
-.shot{border-radius:16px;overflow:hidden;background:var(--field);box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
+.shot{margin:0 -12px;border-radius:16px;overflow:hidden;background:var(--field);box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
 .shot canvas{position:absolute;left:0;top:0;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
 #s-screen{gap:12px}
-body.kb #s-screen .hint,body.kb .two,body.kb .bar,body.kb #screen-card,body.kb #s-screen .site small{display:none}
+body.kb #s-screen .hint,body.kb #s-screen .keep,body.kb .two,body.kb .bar,body.kb #screen-card,body.kb #s-screen .site small{display:none}
 body.kb #s-screen .site{padding:6px 12px}
+.site button{margin:-6px -6px -6px auto;border:0;background:none;color:var(--blue);font:inherit;font-size:.9375rem;font-weight:600;min-height:44px;padding:0 8px;flex:none;white-space:nowrap}
+.site button[hidden]{display:none}
 .opts{display:flex;flex-direction:column;gap:8px}
 .opts button{min-height:54px;border:2px solid transparent;border-radius:14px;background:var(--field);color:var(--ink);font:inherit;text-align:left;padding:10px 16px}
 .opts button.on{border-color:var(--blue);background:var(--blue-soft);font-weight:700}
@@ -70,7 +71,7 @@ body.kb #s-screen .site{padding:6px 12px}
 .spin{width:44px;height:44px;border-radius:50%;border:4px solid var(--blue-soft);border-top-color:var(--blue);animation:r 1s linear infinite}
 @keyframes r{to{transform:rotate(360deg)}}
 button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-@media (orientation:landscape) and (max-height:500px){.big{margin-top:4vh}.otp .cell{max-height:56px}}
+@media (orientation:landscape) and (max-height:500px){.big{margin-top:4vh}}
 </style></head><body>
 <input id="typer" aria-hidden="true" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" tabindex="-1">
 
@@ -83,16 +84,17 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
 <section class="screen" id="s-card" hidden>
   <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small class="title"></small></div></div>
   <h1 id="card-h"></h1>
+  <p class="lead" id="card-told" hidden></p>
   <p class="alert" id="card-alert" hidden></p>
   <div class="fields" id="card-fields"></div>
-  <label class="keep" id="card-keep" hidden><input type="checkbox" id="keep"><span>다음부터 자동으로 로그인<small>비밀번호를 컴퓨터에 암호화해 저장해요</small></span></label>
+  <label class="keep" id="keep-row" hidden><input type="checkbox" id="keep"><span>다음부터 자동으로 로그인<small>비밀번호를 컴퓨터에 암호화해 저장해요</small></span></label>
   <div class="grow"></div>
   <button class="cta" id="card-go"></button>
   <button class="cta ghost" id="card-screen">화면을 보고 직접 하기</button>
 </section>
 
 <section class="screen" id="s-screen" hidden>
-  <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small>실제 화면을 보는 중</small></div></div>
+  <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small>실제 화면을 보는 중</small></div><button id="paste" hidden>붙여넣기</button></div>
   <p class="hint" id="hint" hidden><span aria-hidden="true">👆</span><span id="hint-text"></span></p>
   <div class="bar"><button id="screen-back" hidden>← 이전 페이지</button></div>
   <p class="alert" id="screen-alert" hidden></p>
@@ -176,14 +178,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "이미 끝난 링크예요": "This link was already used",
     "다른 창에서 이어서 하고 있어요": "Open in another window",
     "암호화되지 않은 주소예요": "This address is not encrypted",
-    "받은 인증번호를 넣어 주세요": "Enter the code you received",
     "{0} 로그인이 필요해요": "Sign in to {0}",
-    "이 칸을 채워 주세요": "Fill this in",
     "주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.": "The address changed to {0}. Check that this is the right site.",
-    "확인": "Confirm",
     "로그인": "Sign in",
     "다음": "Next",
-    "보내기": "Send",
     "카카오": "Kakao",
     "네이버": "Naver",
     "구글": "Google",
@@ -195,7 +193,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "입력": "Your answer",
     "보기": "Show",
     "숨기기": "Hide",
-    "인증번호": "Code",
+    "이메일": "Email",
+    "아이디": "Username",
     "연결이 잠깐 끊겼어요. 다시 연결되면 한 번 더 눌러 주세요.": "The connection dropped for a moment. Tap again once it is back.",
     "확인하고 있어요": "Checking",
     "화면의 '{0}'을(를) 눌러서 이어서 해 보세요.": "Try “{0}” on the page.",
@@ -205,6 +204,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "이 방법은 컴퓨터에 보안 프로그램이나 인증서가 있어야 해요.": "This way needs a security program or certificate on the computer.",
     "지문이나 패스키는 여기서 쓸 수 없어요.": "Fingerprints and passkeys do not work here.",
     "이 단계는 카메라가 필요해요. 이 사이트의 휴대폰 앱이나 휴대폰 브라우저에서 해 주세요. '못 하겠어요'를 누르면 Claude에게 알려요.": "This step needs a camera. Do it in the site's own app or in your phone's browser. Tap “I can't do this” to let Claude know.",
+    "휴대폰 앱에서 승인한 다음, 화면의 '{0}'을(를) 눌러 주세요.": "Approve it in the app on your phone, then tap “{0}” on the page.",
     "휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.": "Approve it in the app on your phone. This page moves on by itself.",
     "올릴 파일을 골라 주세요": "Choose files to upload",
     "올릴 사진이나 파일을 골라 주세요": "Choose a photo or file to upload",
@@ -218,6 +218,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "보내는 중에 연결이 끊겼어요. 다시 골라 주세요.": "The connection dropped while sending. Choose the file again.",
     "보내고 있어요 {0}%": "Sending {0}%",
     "글자를 쓰려면 그 칸을 한 번 더 눌러 주세요.": "Tap the field once more to type.",
+    "붙여넣기": "Paste",
     "이미 다른 곳에서 쓰고 있는 링크예요": "This link is in use somewhere else",
     "처음 연 창에서 이어서 해 주세요. 그 창이 없으면 Claude에게 새 링크를 달라고 하세요.": "Continue in the window that opened it first. If that window is gone, ask Claude for a new link.",
     "다음부터 이 사이트는 자동으로 로그인해요.": "Next time this site signs in automatically.",
@@ -228,6 +229,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "컴퓨터가 늦게 답해요. 잠시 뒤 다시 눌러 주세요.": "Your computer is slow to answer. Try again in a moment.",
     "잘 안 됐어요. 한 번 더 눌러 주세요.": "That did not work. Tap once more.",
     "저장된 비밀번호로는 로그인되지 않았어요. 지금 쓰는 비밀번호를 넣어 주세요.": "The saved password did not work. Enter your current password.",
+    "사이트의 답을 기다리고 있어요. 잠시만 기다려 주세요.": "Waiting for the site to answer. Just a moment.",
     "화면이 멈춰서 다시 불러오고 있어요. 잠시만 기다려 주세요.": "The page froze and is loading again. Just a moment.",
     "사이트가 오래 걸리고 있어요. 화면을 보고 다 됐으면 '다 했어요'를 눌러 주세요.": "The site is taking a while. If the page looks finished, tap “I'm done”.",
     "화면을 보고, 다 됐으면 '다 했어요'를 눌러 주세요. 할 일이 남았으면 이어서 하면 돼요.": "If the page looks finished, tap “I'm done”. If something is left, just continue.",
@@ -257,11 +259,18 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     const host = q.get("host") || "accounts.example.com";
     const alert = q.get("alert") || "";
     const base = { host, title: KO ? "예시 계정" : "Example account" };
+    // The site's own page, enlarged where the work is.
+    const box = (x, y, w, on) => `<rect x="${x}" y="${y}" width="${w}" height="52" rx="8" fill="#fff" stroke="${on ? "#3182f6" : "#b0b8c1"}" stroke-width="2"/>`, say = (y, s, x = 470) => `<text x="${x}" y="${y}" font-size="18" fill="#6b7684">${s}</text>`, line = (y, s, on) => box(470, y, 340, on) + say(y + 33, s, 486);
+    const web = (h, body, more) => () => {
+      onMessage({ t: "state", step: "screen", ...base, note: alert, aim: 1, part: { x: 440, y: 150, w: 400, h: 430, fx: 470, fy: 365, fw: 340, fh: 52, nx: 470, need: 340, tall: 430, font: 22, vw: 1280, vh: 800 }, ...more }); $("shot-wait").hidden = true;
+      draw("data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1600" viewBox="0 0 1280 800" font-family="sans-serif" fill="#191f28"><rect width="1280" height="800" fill="#fff"/><rect width="1280" height="64" fill="#f2f4f6"/><text x="40" y="41" font-size="22" font-weight="700">' + base.title + '</text><text x="1240" y="40" font-size="15" text-anchor="end" fill="#6b7684">' + (KO ? "고객센터" : "Help") + '</text><rect x="440" y="150" width="400" height="430" rx="14" fill="#fff" stroke="#d1d6db"/><text x="470" y="205" font-size="22" font-weight="700">' + h + "</text>" + body + '<rect x="470" y="440" width="340" height="52" rx="8" fill="#03b26c"/><text x="640" y="473" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">' + (KO ? "확인" : "Continue") + '</text></svg>')).catch(() => {});
+    };
     const S = {
       connect: () => show("s-connect"),
       card: () => onMessage({ t: "state", step: "login", ...base, alert, fields: [{ fid: 0, label: KO ? "아이디 또는 이메일" : "Username or email", kind: "username", value: "user@example.com" }, { fid: 1, label: "비밀번호", kind: "password" }], keep: "off" }),
-      otp: () => onMessage({ t: "state", step: "otp", ...base, alert, fields: [{ fid: 0, label: "인증번호", kind: "otp", max: 6 }] }),
-      screen: () => { onMessage({ t: "state", step: "screen", ...base, note: alert }); $("shot-wait").hidden = true; draw("data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="2560" height="1600" viewBox="0 0 1280 800" font-family="sans-serif" fill="#191f28"><rect width="1280" height="800" fill="#fff"/><rect width="1280" height="64" fill="#f2f4f6"/><text x="40" y="41" font-size="22" font-weight="700">' + (KO ? "예시 계정" : "Example account") + '</text><text x="1240" y="40" font-size="15" text-anchor="end" fill="#6b7684">' + (KO ? "고객센터" : "Help") + '</text><rect x="440" y="150" width="400" height="430" rx="14" fill="#fff" stroke="#d1d6db"/><text x="470" y="205" font-size="22" font-weight="700">' + (KO ? "보안 문자 입력" : "Security check") + '</text><rect x="470" y="230" width="340" height="110" rx="8" fill="#eef1f4"/><text x="640" y="302" font-size="46" font-family="Georgia" text-anchor="middle">7 K 2 Q 9</text><rect x="470" y="365" width="340" height="52" rx="8" fill="#fff" stroke="#3182f6" stroke-width="2"/><rect x="470" y="440" width="340" height="52" rx="8" fill="#03b26c"/><text x="640" y="473" font-size="18" font-weight="700" fill="#fff" text-anchor="middle">' + (KO ? "확인" : "Continue") + '</text></svg>')).catch(() => {}); },
+      screen: web(KO ? "보안 문자 입력" : "Security check", '<rect x="470" y="230" width="340" height="110" rx="8" fill="#eef1f4"/><text x="640" y="302" font-size="46" font-family="Georgia" text-anchor="middle">7 K 2 Q 9</text>' + line(365, "", 1)),
+      code: web(KO ? "인증번호 입력" : "Enter the code", say(250, KO ? "010-****-1234로 보낸" : "We sent a 6-digit code") + say(278, KO ? "6자리 번호를 입력하세요." : "to ***-***-1234.") + [0, 1, 2, 3, 4, 5].map((n) => box(470 + n * 58, 335, 50, !n)).join("")),
+      login: web(KO ? "로그인" : "Sign in", line(270, KO ? "아이디 또는 이메일" : "Username or email", 1) + line(345, KO ? "비밀번호" : "Password"), { keep: "off" }),
       pick: () => { onMessage({ t: "state", step: "screen", ...base, fields: [] }); pick({ t: "pick", kind: "select", label: KO ? "카드사" : "Card", options: (KO ? ["카드사를 골라 주세요", "국민카드", "신한카드", "현대카드", "삼성카드"] : ["Choose a card", "Visa", "Mastercard", "Amex"]).map((text, i) => ({ i, text, on: i === 2 })) }); },
       file: () => { onMessage({ t: "state", step: "screen", ...base, fields: [] }); pick({ t: "file" }); },
       done: () => { setSite(base); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", host, KO ? "오후 7:29" : "7:29 PM"); show("s-done"); },
@@ -371,26 +380,37 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   const setSite = (m) => { for (const e of document.querySelectorAll(".host")) e.textContent = (m.host || "").replace(/\./g, ".\u200b"); for (const e of document.querySelectorAll(".title")) e.textContent = m.secure === false ? T("암호화되지 않은 주소예요") : m.title || ""; for (const e of document.querySelectorAll(".lock")) e.style.visibility = m.secure === false ? "hidden" : ""; };
   const lockSvg = '';
 
-  const only = (m) => m.step === "form" && m.fields.length === 1 && m.fields[0].kind === "username"; // the id first, the password next
+  // "Sign in automatically next time": one box to tick, under the card or under the site's own login page. It stays as the
+  // person left it for as long as the site is the same.
+  let keepHost = "";
+  function keepRow(m, above) {
+    above.after($("keep-row"));
+    $("keep-row").hidden = !m.keep;
+    if (m.keep && keepHost !== m.host) { keepHost = m.host; $("keep").checked = m.keep === "on"; }
+    else if (m.keep && $("keep").checked !== (m.keep === "on")) tickKeep(); // changed while it was cut off
+  }
+  const tickKeep = () => send({ op: "keep", on: $("keep").checked });
+  const goWord = (m) => T(m.step === "form" ? "다음" : "로그인"); // "form": the id first, the password next
   function cardFor(m) {
     current = m;
     setSite(m);
-    const otp = m.step === "otp";
-    const fields = otp ? m.fields.filter((f) => f.kind === "otp") : m.fields;
-    $("card-h").textContent = otp ? T("받은 인증번호를 넣어 주세요") : m.step === "login" || only(m) ? T("{0} 로그인이 필요해요", siteName(m)) : T("이 칸을 채워 주세요");
-    const say = [m.moved && T("주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.", m.moved), T(m.note || m.alert)].filter(Boolean).join(" ");
+    const fields = m.fields;
+    $("card-h").textContent = T("{0} 로그인이 필요해요", siteName(m));
+    const say = [m.moved && T("주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.", m.moved), T(m.note || (m.calm && m.told ? "" : m.alert))].filter(Boolean).join(" ");
+    $("card-told").hidden = !m.told || say.includes(m.told);
+    $("card-told").textContent = m.told || "";
     $("card-alert").hidden = !say;
     $("card-alert").textContent = say;
-    $("card-go").textContent = otp ? T("확인") : m.step === "login" ? T("로그인") : only(m) ? T("다음") : T("보내기");
+    $("card-alert").classList.toggle("calm", !!m.calm && !m.moved);
+    $("card-go").textContent = goWord(m);
     const box = $("card-fields");
     // The same card again (a reconnect, a message from the site): keep what was typed.
     const card = [m.host, m.step, ...fields.map((f) => f.label + f.kind)].join("|");
-    $("card-keep").hidden = !m.keep;
-    if (box.dataset.card !== card) $("keep").checked = m.keep === "on";
+    keepRow(m, box);
     const kept = box.dataset.card === card ? [...box.querySelectorAll("input")].map((i) => i.value) : [];
     box.dataset.card = card;
     box.textContent = "";
-    fields.forEach((f, j) => { const el = otp ? otpField(f) : textField(f); box.appendChild(el); if (kept[j]) el.querySelector("input").value = kept[j]; });
+    fields.forEach((f, j) => { const el = textField(f); box.appendChild(el); if (kept[j]) el.querySelector("input").value = kept[j]; });
     show("s-card");
     const first = box.querySelector("input");
     if (first && document.activeElement !== first && kept.length) first.focus();
@@ -439,24 +459,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     return wrap;
   }
 
-  function otpField(f) {
-    const n = f.max && f.max <= 8 ? f.max : 6;
-    const wrap = document.createElement("div");
-    wrap.className = "otp";
-    const cells = [];
-    for (let j = 0; j < n; j++) { const c = document.createElement("div"); c.className = "cell"; cells.push(c); wrap.appendChild(c); }
-    const i = document.createElement("input");
-    i.dataset.fid = f.fid;
-    i.type = "text"; i.inputMode = "numeric"; i.autocomplete = "one-time-code"; i.maxLength = n; i.pattern = "[0-9]*";
-    i.setAttribute("aria-label", T(f.label || "인증번호"));
-    const paint = () => { const v = i.value.replace(/\s/g, ""); cells.forEach((c, j) => { c.textContent = v[j] || ""; c.classList.toggle("on", j === Math.min(v.length, n - 1) && document.activeElement === i); }); if (v.length === n) go(); };
-    i.addEventListener("input", paint); i.addEventListener("focus", paint); i.addEventListener("blur", paint);
-    i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
-    wrap.appendChild(i);
-    setTimeout(paint);
-    return wrap;
-  }
-
   let going = false;
   async function go() {
     if (going) return;
@@ -464,22 +466,23 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     for (const i of $("card-fields").querySelectorAll("input")) if (i.value) values[i.dataset.fid] = i.value;
     if (!Object.keys(values).length) return;
     // Not connected: keep what was typed, say so, and let the user press again.
-    if (!send({ op: "fill", values, host: current.host, keep: !!current.keep && $("keep").checked })) { $("card-alert").textContent = T("연결이 잠깐 끊겼어요. 다시 연결되면 한 번 더 눌러 주세요."); $("card-alert").hidden = false; return; }
+    if (!send({ op: "fill", values, host: current.host, keep: !!current.keep && $("keep").checked })) { $("card-alert").textContent = T("연결이 잠깐 끊겼어요. 다시 연결되면 한 번 더 눌러 주세요."); $("card-alert").classList.remove("calm"); $("card-alert").hidden = false; return; }
     going = true;
     $("card-go").disabled = true;
     $("card-go").textContent = T("확인하고 있어요");
     probe(); // the fields are emptied only when the computer says it has them
   }
-  function got() { for (const i of $("card-fields").querySelectorAll("input")) if (i.type === "password" || i.dataset.secret || i.autocomplete === "one-time-code") i.value = ""; }
+  function got() { for (const i of $("card-fields").querySelectorAll("input")) if (i.type === "password" || i.dataset.secret) i.value = ""; }
 
   // ---- live screen --------------------------------------------------------------------------------------------
   const typer = $("typer");
   function screenFor(m) {
     current = m;
     setSite(m);
-    const say = [m.moved && T("주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.", m.moved), T(m.note || m.alert)].filter(Boolean).join(" ");
+    const say = [m.moved && T("주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.", m.moved), T(m.note || (m.calm ? "" : m.alert))].filter(Boolean).join(" "); // what the page says anyway is on the picture
     $("screen-alert").hidden = !say;
     $("screen-alert").textContent = say;
+    $("screen-alert").classList.toggle("calm", !!m.calm && !m.moved);
     // Steps this phone cannot do: why, and one thing to do.
     const way = (m.others || []).length ? T("화면의 '{0}'을(를) 눌러서 이어서 해 보세요.", m.others[0]) : T("화면에 다른 로그인 방법이 있으면 골라 주세요.");
     const cant = T("없으면 '못 하겠어요'를 눌러 주세요. Claude가 다른 길을 찾을게요.");
@@ -491,13 +494,17 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     }[m.blocked];
     $("screen-done").hidden = !!no;
     $("screen-back").hidden = !m.back; $("screen-card").hidden = !m.card;
-    if (no) { $("screen-alert").textContent = no; $("screen-alert").hidden = false; }
-    hint(m.approve && "휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.");
-    if (!live) { $("shot-wait").hidden = false; $("shot-wait").textContent = T("화면을 불러오는 중"); }
+    keepRow(m, $("shot"));
+    if (no) { $("screen-alert").textContent = no; $("screen-alert").hidden = false; $("screen-alert").classList.add("calm"); }
+    hint(typeof m.approve === "string" ? T("휴대폰 앱에서 승인한 다음, 화면의 '{0}'을(를) 눌러 주세요.", m.approve) : m.approve && "휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.");
+    const was = live;
+    if (!was) { $("shot-wait").hidden = false; $("shot-wait").textContent = T("화면을 불러오는 중"); }
     live = true;
-    if (m.page !== pageNo) { pageNo = m.page; zoom = { k: 1, x: 0, y: 0 }; }
+    if (m.page !== pageNo) { pageNo = m.page; hidden = null; zoom = { k: 1, x: 0, y: 0 }; }
+    newAim(m);
     if ($("s-pick").hidden) show("s-screen");
     place(); // at once, before the first picture; again when the keyboard has moved
+    if (was) aimAt(); // otherwise with the first picture
     fit();
   }
   // The free space for the picture: the visible screen (it shrinks when the keyboard opens) less what is around it.
@@ -509,17 +516,21 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     let used = kb ? 78 : 230;
     const box = $("s-screen");
     if (!box.hidden) { used = 0; for (const e of box.children) if (e.id !== "shot" && !e.classList.contains("grow") && e.offsetHeight) used += e.offsetHeight + 12; used += 60; }
-    return Math.round(Math.max(kb ? 180 : 320, h - used));
+    return Math.round(Math.max(kb ? 180 : Math.min(320, h - 80), h - used)); // never all of the screen: a finger beside it moves this page
   }
   let fitTimer = null;
   function fit() {
     clearTimeout(fitTimer);
     fitTimer = setTimeout(place, 120);
   }
+  // A notice above the picture comes or goes: what is on the picture stays where it is on the screen, under the finger.
+  let topWas = 0;
   function place() {
     if (!live) return;
     $("shot").style.height = room() + "px";
-    const kb = document.body.classList.contains("kb");
+    const kb = document.body.classList.contains("kb"), top = $("shot").offsetTop;
+    if (topWas && zoom.k > 1) zoom.y -= top - topWas;
+    topWas = top;
     paint(kb);
     if (kb) scrollTo(0, 0);
   }
@@ -536,13 +547,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     await i.decode();
     if (c.width !== i.naturalWidth || c.height !== i.naturalHeight) { c.width = i.naturalWidth; c.height = i.naturalHeight; paint(); }
     c.getContext("2d").drawImage(i, 0, 0);
+    aimAt();
   }
 
   // Fingers on the picture. One finger still: a tap. One finger moving: drag or scroll (the computer decides by what
   // is under it). Holding: press and hold. Two fingers: zoom, here on the phone only. Enlarged, one finger moves the
   // picture, and scrolls the page once the picture's edge is reached.
   const img = $("shot-img"), fingers = new Map();
-  let start = null, holdT = null, lastMove = 0, zoom = { k: 1, x: 0, y: 0 }, pinch = null, base = 0, spot = null, pageNo = 0;
+  let start = null, holdT = null, lastMove = 0, zoom = { k: 1, x: 0, y: 0 }, pinch = null, base = 0, wide = 0, high = 0, spot = null, pageNo = 0;
   const at = (e) => { const r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
   // The whole picture fits the box at k = 1. When the box changes (the keyboard opens), what was enlarged stays as big
   // as it was, and the spot tapped last stays in sight.
@@ -551,11 +563,44 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (!(f > 0)) return;
     if (base && base !== f && zoom.k > 1) zoom.k = Math.max(1, zoom.k * base / f);
     base = f;
+    // The phone was turned: the same part again in its new shape, or what the fingers had brought to the middle.
+    if (wide && bw !== wide && zoom.k > 1) { zoom.x += (bw - wide) / 2; zoom.y += (bh - high) / 2; if (aimed && !byHand && !typing) { wide = bw; high = bh; part = aimed; return aimAt(); } }
+    wide = bw; high = bh;
     img.style.width = img.width * f + "px"; img.style.height = img.height * f + "px";
     const w = img.width * f * zoom.k, h = img.height * f * zoom.k, within = (v, size, box) => size <= box ? (box - size) / 2 : Math.min(0, Math.max(box - size, v));
-    if (typing && spot) { const y = zoom.y + spot.y * h, x = zoom.x + spot.x * w; if (y < 40 || y > bh - 40) zoom.y = bh / 2 - spot.y * h; if (x < 40 || x > bw - 40) zoom.x = bw / 2 - spot.x * w; }
+    if (typing && spot) { const y = zoom.y + spot.y * h, x = zoom.x + spot.x * w; if (y < 40 || y > bh * .4) zoom.y = bh * .3 - spot.y * h; if (x < 0 || x > bw) zoom.x = bw / 2 - spot.x * w; } // the keyboard takes height, not width; the site's button stands below the box
     zoom.x = within(zoom.x, w, bw); zoom.y = within(zoom.y, h, bh);
     img.style.transform = `translate(${zoom.x}px,${zoom.y}px) scale(${zoom.k})`;
+  }
+  // Enlarge the part of the page with the work so that its words can be read, at most to a little over its real size;
+  // two fingers bring back the whole. Of a part too big for that: its beginning, and on to the first box if need be.
+  let aimNo = 0, part = null, aimed = null, byHand = false;
+  function newAim(m) {
+    if (m.aim === aimNo) return;
+    aimNo = m.aim; part = m.part; aimed = spot = null; byHand = false;
+    if (!part) zoom = { k: 1, x: 0, y: 0 };
+  }
+  function aimAt() {
+    const p = part, bw = $("shot").clientWidth, bh = $("shot").clientHeight;
+    if (!p || !bw || !(base > 0) || Math.abs(img.width * p.vh / (img.height * p.vw) - 1) > .04) return; // still the picture of the window before
+    part = null; aimed = p;
+    const whole = img.width * base / p.vw, print = (px) => Math.max(.55, Math.min(1.15, px / p.font));
+    let { x, y, w, h, fx = x, fw = w, fy = y, fh = h } = p, s = Math.min(1.15, bw / (w + 16), bh / (h + 16));
+    if (!p.all) {
+      // With the button that sends it off, if the words stay easy to read (9.5 px).
+      const l = Math.min(x, p.nx), r = Math.max(x + w, p.nx + p.need), must = bw / (p.need + 16);
+      if (bw / (r - l + 16) >= print(9.5)) { x = l; w = r - l; }
+      // Down to small print (8.5 px) if that brings all of it into sight, smaller only for the boxes themselves. On a
+      // wide page no more than easy to read (11 px), for more of what stands around the boxes.
+      s = Math.max(must < .5 ? .55 : Math.min(print(8.5), must), Math.min(p.wide ? print(11) : 1.15, bw / (w + 16)));
+      const low = bh / (p.tall + 16);
+      if (low < s && low >= print(8.5)) s = low;
+      if (p.tall > h && low >= s) h = p.tall;
+    }
+    const from = (a, len, f, flen, room) => len + 15 <= room ? a + len / 2 - room / 2 : Math.min(Math.max(a - 8, f + Math.min(flen, room * .8) + 12 - room), f - 8), room = bw / s;
+    const left = w + 15 > room && p.need + 16 <= room ? Math.min(Math.max(x - 8, p.nx + p.need + 8 - room), p.nx - 8) : from(x, w, fx, fw, room);
+    zoom = s < whole * 1.05 ? { k: 1, x: 0, y: 0 } : { k: s / whole, x: -left * s, y: -from(y, h, fy, fh + 40, bh / s) * s };
+    paint();
   }
   const two = () => { const [a, b] = [...fingers.values()], r = $("shot").getBoundingClientRect(); return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }; };
   img.addEventListener("dragstart", (e) => e.preventDefault());
@@ -576,6 +621,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     fingers.set(e.pointerId, e);
     if (pinch && fingers.size === 2) {
       const n = two(), k = Math.min(Math.max(4, 2 / base), Math.max(1, pinch.z.k * n.d / pinch.d));
+      byHand = true;
       zoom = { k, x: n.x - (pinch.x - pinch.z.x) * k / pinch.z.k, y: n.y - (pinch.y - pinch.z.y) * k / pinch.z.k };
       return paint();
     }
@@ -583,8 +629,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (!start.moved && Math.hypot(e.clientX - start.cx, e.clientY - start.cy) < 8) return;
     start.moved = true;
     clearTimeout(holdT);
+    if (!start.drag && !start.held && zoom.k > 1.02) (start.way ||= []).push(e);
     // The picture takes up the movement as far as it goes; what is left over reaches the page as a scroll.
-    if (zoom.k > 1.02 && !start.held && !start.drag) { zoom = { k: zoom.k, x: start.z.x + e.clientX - start.cx, y: start.z.y + e.clientY - start.cy }; paint(); }
+    if (zoom.k > 1.02 && !start.held && !start.drag) { byHand = true; zoom = { k: zoom.k, x: start.z.x + e.clientX - start.cx, y: start.z.y + e.clientY - start.cy }; paint(); }
     if (Date.now() - lastMove < 30) { start.last = at(e); return; }
     lastMove = Date.now(); start.last = null;
     send({ op: "move", ...at(e) });
@@ -598,7 +645,9 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (st.moved || st.held) { if (st.last) send({ op: "move", ...st.last }); send({ op: "up" }); st.tapped = false; return; }
     tapAt = { ...at(e), ms: Date.now() - st.t };
   };
-  let tapAt = null, places = [];
+  // hidden: where a tap gave the cursor to a box that is not to be seen there (dots drawn over it, or one that may be
+  // typed in only once it has been touched). The next tap there opens the keyboard.
+  let tapAt = null, places = [], hidden = null;
   img.addEventListener("pointerup", lift);
   img.addEventListener("pointercancel", lift);
   img.addEventListener("click", () => {
@@ -606,8 +655,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     // Phones open the keyboard only from inside the tap itself: so only when there is a field at that spot. Tapping
     // a picture or a button must not make the keyboard jump up.
     spot = tapAt;
-    const { x, y } = tapAt, p = places.find(([l, t, r, b]) => x >= l - .01 && x <= r + .01 && y >= t - .01 && y <= b + .01);
-    if (p) { typer.inputMode = p[5] ? "numeric" : "text"; resetTyper(); typer.focus({ preventScroll: true }); } else typer.blur();
+    const { x, y } = tapAt, p = places.find(([l, t, r, b]) => x >= l - .01 && x <= r + .01 && y >= t - .01 && y <= b + .01) || (hidden && Math.abs(x - hidden.x) < .15 && Math.abs(y - hidden.y) < .05 && [0, 0, 0, 0, 0, hidden.numeric]);
+    if (p) { typer.inputMode = p[5] ? "numeric" : "text"; typer.autocomplete = p[6] ? "one-time-code" : "off"; resetTyper(); typer.focus({ preventScroll: true }); } else typer.blur();
     send({ op: "tap", i: ++taps, ...tapAt });
     tapAt = null;
   });
@@ -623,7 +672,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     const now = typer.value, a = [...was], b = [...now];
     let n = 0;
     while (n < a.length && n < b.length && a[n] === b[n]) n++;
-    if (a.length - n || b.length - n) send({ op: "edit", del: a.length - n, s: b.slice(n).join("") });
+    const del = a.length - n - (!n && b.length ? 1 : 0); // filled in as a whole (a code from Messages): the invisible one is gone too, and is no Backspace
+    if (del || b.length - n) send({ op: "edit", del, s: b.slice(n).join("") });
     was = now;
     if (!now.startsWith(SENT)) resetTyper();
   });
@@ -631,6 +681,18 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   typer.addEventListener("beforeinput", (e) => { if (e.inputType === "insertLineBreak") { e.preventDefault(); send({ op: "key", k: "Enter" }); resetTyper(); } });
   typer.addEventListener("blur", fit);
   typer.addEventListener("focus", fit);
+  // The picture takes no paste of its own. Of a message with a code in it, only the code.
+  const canPaste = () => { $("paste").hidden = document.activeElement !== typer || !navigator.clipboard?.readText; };
+  typer.addEventListener("focus", canPaste);
+  typer.addEventListener("blur", () => setTimeout(canPaste, 300));
+  $("paste").onpointerdown = $("paste").onmousedown = (e) => e.preventDefault(); // the keyboard stays
+  $("paste").onclick = async () => {
+    typer.focus({ preventScroll: true });
+    const t = await navigator.clipboard.readText().catch(() => ""), code = typer.autocomplete === "one-time-code" && typer.inputMode === "numeric" && (t.replace(/(\d)[ -](?=\d)/g, "$1").match(/\d+/g) || []).find((x) => x.length > 3 && x.length < 9);
+    if (!t.trim()) return;
+    typer.value += code || t.trim();
+    typer.dispatchEvent(new Event("input"));
+  };
 
   // The phone's own list, calendar and file picker for the site's.
   function pick(m) {
@@ -696,7 +758,15 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       return cardFor(m);
     }
     if (m.t === "places") { places = m.list; return; }
-    if (m.t === "drag") { if (start) start.drag = true; return; }
+    if (m.t === "aim") { if (live) { newAim(m); paint(); aimAt(); } return; }
+    // The finger holds something that moves (a slider): the picture goes back to where it was, and the way so far is told
+    // again as it was meant.
+    if (m.t === "drag") {
+      if (!start || start.drag) return;
+      start.drag = true;
+      if (start.way) { zoom = { ...start.z }; paint(); for (const e of start.way) send({ op: "move", ...at(e) }); start.last = null; }
+      return;
+    }
     if (m.t === "got") return got();
     if (m.t === "redo") { going = false; $("card-go").disabled = false; return; }
     if (m.t === "pong") return;
@@ -704,13 +774,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (m.t === "pick" || m.t === "file") return pick(m);
     if (m.t === "sent") return;
     if (m.t === "focus") { if (!live || (m.i && m.i !== taps)) return; // the answer to an earlier tap must not close the keyboard of this one
-      if (!m.field) typer.blur(); else if (document.activeElement !== typer) hint("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
-    if (m.t === "busy") { if (live && m.text) { $("screen-alert").textContent = T(m.text); $("screen-alert").hidden = false; } return; }
+      if (!m.field) { hidden = null; typer.blur(); } else if (document.activeElement !== typer) { hidden = spot && { ...spot, numeric: m.numeric }; hint("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); } else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
+    if (m.t === "busy") { if (live && m.text) { $("screen-alert").textContent = T(m.text); $("screen-alert").classList.add("calm"); $("screen-alert").hidden = false; } return; }
     if (m.t === "ask") {
       setTimeout(() => { const a = m.prompt ? prompt(m.text, m.value) : confirm(m.text); send({ op: "dialog", ok: m.prompt ? a !== null : a, text: m.prompt ? a : undefined }); }, 50);
       return;
     }
-    if (m.t === "notice") { const a = live ? $("screen-alert") : $("card-alert"); a.textContent = T(m.text, ...(m.with || [])); a.hidden = false; return; }
+    if (m.t === "notice") { const a = live ? $("screen-alert") : $("card-alert"); a.textContent = T(m.text, ...(m.with || [])); a.classList.toggle("calm", !!m.calm); a.hidden = false; return; }
     if (m.t === "end") return m.why === "window-closed" ? end("로그인 창이 닫혔어요", "로그인됐는지 Claude가 확인할게요. 이 창은 닫아도 돼요.") : m.why === "other-phone" ? end("이미 다른 곳에서 쓰고 있는 링크예요", "처음 연 창에서 이어서 해 주세요. 그 창이 없으면 Claude에게 새 링크를 달라고 하세요.") : end("이 링크는 끝났어요", NEW);
     if (m.t === "done") { finished = true; live = false; $("done-undo").hidden = false; typer.blur(); $("s-done").querySelector(".lead").innerHTML = ["Claude가 이어서 할게요.", "이 창은 닫아도 돼요.", m.kept && "다음부터 이 사이트는 자동으로 로그인해요."].filter(Boolean).map((x) => T(x)).join("<br>"); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", current?.host || m.host || "", new Date().toLocaleTimeString(KO ? "ko-KR" : [], { hour: "numeric", minute: "2-digit" })); return show("s-done"); }
     if (m.t === "error") {
@@ -718,12 +788,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       if (m.code === "tab-gone") return end("그 페이지가 닫혔어요", "Claude에게 새 링크를 달라고 하세요.");
       const msg = m.code === "slow" ? T("컴퓨터가 늦게 답해요. 잠시 뒤 다시 눌러 주세요.") : T("잘 안 됐어요. 한 번 더 눌러 주세요.");
       const a = live ? $("screen-alert") : $("card-alert");
-      a.textContent = msg; a.hidden = false;
-      if (!live && current) $("card-go").textContent = current.step === "otp" ? T("확인") : current.step === "login" ? T("로그인") : only(current) ? T("다음") : T("보내기");
+      a.textContent = msg; a.classList.remove("calm"); a.hidden = false;
+      if (!live && current) $("card-go").textContent = goWord(current);
     }
   }
 
   $("card-go").onclick = go;
+  $("keep").onchange = tickKeep;
   $("card-screen").onclick = () => send({ op: "screen" });
   $("screen-card").onclick = () => send({ op: "card" });
   $("screen-back").onclick = () => send({ op: "back" });

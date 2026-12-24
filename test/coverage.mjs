@@ -123,10 +123,8 @@ await kind("아이디 먼저, 비밀번호는 다음 화면", "/two", async ({ p
   await need("비밀번호 칸", () => p.isVisible("#card-fields input[type=password]"));
   await p.fill("#card-fields input", "pw"); await go(); await done();
 });
-await kind("인증번호 6칸으로 나뉜 화면", "/otp6", async ({ p, site, card, done }) => {
-  await card();
-  if ((await p.locator("#card-fields input").count()) !== 1) throw new Error("칸이 하나로 안 묶임");
-  await p.focus("#card-fields input"); await p.keyboard.type("492817");
+await kind("인증번호 6칸으로 나뉜 화면", "/otp6", async ({ p, site, live, tap, done }) => {
+  await live(); await sleep(400); await tap("#b input"); await p.keyboard.type("492817", { delay: 40 });
   await need("번호가 그대로 안 들어감", async () => (await site.evaluate(() => window.code)) === "492817"); await done();
 });
 await kind("휴대폰 앱 승인 기다리기", "/approve", async ({ p, card, go, live, done }) => {
@@ -145,10 +143,13 @@ await kind("휴대폰용이 아닌 넓은 사이트", "/wide", async ({ live, ta
   await live();
   await tap("#ok"); await done();
 });
-await kind("처음부터 있던 Welcome 은 끝난 증거가 아님", "/notice", async ({ p, live, card, tap, go, done }) => {
+await kind("처음부터 있던 Welcome 은 끝난 증거가 아님", "/notice", async ({ p, site, live, tap, done }) => {
   await live(); await tap("#agree"); await sleep(5500);
   if (await p.isVisible("#s-done")) throw new Error("동의만 했는데 끝났다고 함");
-  await card(); await p.fill("#card-fields input", "M1234"); await go(); await done();
+  // A number nod knows nothing about: asked for on the site's own page, not on a card.
+  await need("여권번호 칸", () => site.$("input[name=num]")); await sleep(1500); await live();
+  await tap("input[name=num]"); await p.keyboard.type("M1234"); await need("값이 안 들어감", async () => (await site.inputValue("input[name=num]")) === "M1234");
+  await tap("form button"); await done();
 });
 await kind("보안문자: 그림 고르기", "/tiles", async ({ site, live, tap, done }) => {
   await live(); await tap("#t1"); await tap("#t5"); await tap("#ok");
@@ -162,12 +163,11 @@ await kind("순서가 섞인 보안 키패드", "/keypad", async ({ site, live, 
   await live(); for (const c of "2580") await tap(`canvas[data-n="${c}"]`);
   await tap("#ok"); await need("눌린 숫자가 다름", async () => (await site.evaluate(() => window.pin)) === "2580"); await done();
 });
-await kind("새 창 결제", "/paylink", async ({ p, site, live, card, tap, go, done }) => {
-  await live(); await tap("#go"); await card();
-  if (!(await p.textContent("#card-fields label")).includes("카드번호")) throw new Error("새 창의 칸이 아님");
-  await p.fill("#card-fields input", "4111");
-  const pop = pages().find((x) => x.url().endsWith("/paypop")); await pop.evaluate(() => { window.close = ((c) => () => { localStorage.setItem("paid", document.getElementById("c").value); c.call(window); })(window.close); });
-  await go(); await done(); if ((await site.evaluate(() => localStorage.getItem("paid"))) !== "4111") throw new Error("결제창에 값이 안 들어감");
+await kind("새 창 결제", "/paylink", async ({ p, site, live, tap, done }) => {
+  await live(); await tap("#go"); let pop; await need("새 창", () => (pop = pages().find((x) => x.url().endsWith("/paypop"))));
+  await pop.evaluate(() => { window.close = ((c) => () => { localStorage.setItem("paid", document.getElementById("c").value); c.call(window); })(window.close); });
+  await sleep(1500); await live(); await tap("#c", pop); await p.keyboard.type("4111"); await need("값이 안 들어감", async () => (await pop.inputValue("#c")) === "4111");
+  await tap("#ok", pop); await done(); if ((await site.evaluate(() => localStorage.getItem("paid"))) !== "4111") throw new Error("결제창에 값이 안 들어감");
 });
 for (const [n, path] of [["같은 사이트", "/frame-same"], ["다른 사이트(카드사)", "/frame-cross"]])
   await kind(`iframe 안의 칸 · ${n}`, path, async ({ p, site, live, tap }) => {
@@ -204,15 +204,17 @@ await kind("한글 입력", "/text", async ({ p, site, live, tap }) => {
 await kind("길게 누르기·스크롤", "/gesture", async ({ p, site, live, drag, tap, spot }) => {
   await live(); await sleep(300); const [x, y] = await spot("#h"); await p.mouse.move(x, y); await p.mouse.down(); await sleep(1300); await p.mouse.up();
   await need("길게 누르기", async () => (await site.evaluate(() => window.held)) > 400);
-  for (let i = 0; i < 9 && (await site.evaluate(() => scrollY + innerHeight < document.body.scrollHeight - 5)); i++) { const b = await p.locator("#shot-img").boundingBox(); await p.mouse.move(b.x + 100, b.y + b.height - 20); await p.mouse.down(); for (let n = 1; n <= 10; n++) { await p.mouse.move(b.x + 100, b.y + b.height - 20 - n * 30); await sleep(33); } await p.mouse.up(); await sleep(250); }
+  for (let i = 0; i < 9 && (await site.evaluate(() => scrollY + innerHeight < document.documentElement.scrollHeight - 2)); i++) { const b = await p.locator("#shot-img").boundingBox(); await p.mouse.move(b.x + 100, b.y + b.height - 20); await p.mouse.down(); for (let n = 1; n <= 10; n++) { await p.mouse.move(b.x + 100, b.y + b.height - 20 - n * 30); await sleep(33); } await p.mouse.up(); await sleep(250); }
   // Chrome glides to the end of a scroll: a spot measured before it rests is gone when the tap arrives.
   let y0 = -1; await need("스크롤이 안 멈춤", async () => { const y1 = await site.evaluate(() => scrollY), still = y1 === y0; y0 = y1; return still && y1 > 0; }); await sleep(300);
+  await need("안내", async () => p.isVisible("#screen-alert")); await sleep(300); // it comes above the picture, and must not push the button out of sight
   await tap("#b"); await need("맨 아래 버튼", async () => (await site.evaluate(() => window.hit)) === 1);
 });
-const pinchBy = (p, x, y) => p.evaluate(([x, y]) => {
+const pinchBy = (p, x, y, out) => p.evaluate(([x, y, out]) => {
   const i = document.getElementById("shot-img"), r = document.getElementById("shot").getBoundingClientRect(), f = (t, id, dx) => i.dispatchEvent(new PointerEvent(t, { pointerId: id, clientX: r.left + x + dx, clientY: r.top + y, bubbles: true, pointerType: "touch" }));
-  f("pointerdown", 11, -10); f("pointerdown", 12, 10); for (let n = 1; n <= 10; n++) { f("pointermove", 11, -10 - n * 3); f("pointermove", 12, 10 + n * 3); } f("pointerup", 11, -40); f("pointerup", 12, 40);
-}, [x, y]);
+  const d = (n) => 10 + (out ? 10 - n : n) * (out ? 12 : 3);
+  f("pointerdown", 11, -d(0)); f("pointerdown", 12, d(0)); for (let n = 1; n <= 10; n++) { f("pointermove", 11, -d(n)); f("pointermove", 12, d(n)); } f("pointerup", 11, -d(10)); f("pointerup", 12, d(10));
+}, [x, y, out]);
 const seen = (p) => p.evaluate(() => { const r = document.getElementById("shot-img").getBoundingClientRect(), b = document.getElementById("shot").getBoundingClientRect(); return { k: r.width / b.width, x: r.left - b.left, y: r.top - b.top, over: r.bottom - b.bottom, tall: r.height, box: b.height }; });
 await kind("두 손가락 확대 후 누르기", "/tiles", async ({ p, site, live, spot }) => {
   await live(); await sleep(300);
@@ -222,16 +224,18 @@ await kind("두 손가락 확대 후 누르기", "/tiles", async ({ p, site, liv
   const [x, y] = await spot("#t0"); await p.touchscreen.tap(x, y);
   await need("확대한 곳에서 누른 칸이 다름", async () => (await site.evaluate(() => [...document.querySelectorAll(".on")].map((e) => e.id).join())) === "t0"); return `${k.toFixed(1)}배`;
 });
-await kind("확대하면 손가락으로 옮기고, 끝에 닿으면 페이지가 넘어감", "/gesture", async ({ p, site, live }) => {
-  await live(); await sleep(300); const whole = await seen(p);
-  if (Math.abs(whole.k - 1) > 0.02 && Math.abs(whole.tall - whole.box) > 2) throw new Error("처음에 전체가 안 보임 " + JSON.stringify(whole));
+await kind("할 일이 있는 곳이 크게 나오고, 두 손가락으로 전체를 보고, 확대하면 옮기고, 끝에 닿으면 페이지가 넘어감", "/gesture", async ({ p, site, live, spot }) => {
+  await live(); await sleep(300); const first = await seen(p); if (first.k < 1.5) throw new Error("처음에 크게 안 보임 " + JSON.stringify(first));
+  await pinchBy(p, 180, 200, true); await sleep(200); const whole = await seen(p);
+  if (Math.abs(whole.k - 1) > 0.02) throw new Error("두 손가락으로 줄여도 전체가 안 보임 " + JSON.stringify(whole));
   await pinchBy(p, 60, whole.y + 30); const z = await seen(p); if (z.k < 3) throw new Error("확대가 안 됨 " + z.k);
   const b = await p.locator("#shot").boundingBox(), up = async (d) => { await p.mouse.move(b.x + 200, b.y + b.height - 30); await p.mouse.down(); for (let n = 1; n <= 10; n++) { await p.mouse.move(b.x + 200, b.y + b.height - 30 - (n * d) / 10); await sleep(33); } await p.mouse.up(); await sleep(400); };
   await up(60); const moved = await seen(p);
   if (moved.y > z.y - 40 || (await site.evaluate(() => scrollY))) throw new Error("그림이 안 옮겨짐 " + [z.y, moved.y, await site.evaluate(() => scrollY)]);
   for (let i = 0; i < 6 && !(await site.evaluate(() => scrollY)); i++) await up(250);
   await need("끝에서 페이지가 안 넘어감", () => site.evaluate(() => scrollY > 0));
-  await site.evaluate(() => { location.href = "/text"; }); await need("새 페이지에서 전체로 안 돌아옴", async () => (await seen(p)).k < 1.02, 10000);
+  await site.evaluate(() => { location.href = "/text"; });
+  await need("새 페이지의 칸이 안 보임", async () => { const [x, y] = await spot("textarea, input"), q = await p.locator("#shot").boundingBox(); return x > q.x && x < q.x + q.width && y > q.y && y < q.y + q.height && (await site.evaluate(() => location.pathname)) === "/text"; }, 10000);
   return `${z.k.toFixed(1)}배`;
 });
 await kind("QR 화면 보여 주기", "/qr", async ({ p, live, done }) => {

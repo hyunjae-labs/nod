@@ -27,7 +27,7 @@ const site = createServer((q, r) => {
   const at = (top, more = "") => `style="position:absolute;left:20px;top:${top}px;width:200px;height:36px;${more}"`;
   const html = (title, body) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(`<!doctype html><meta name=viewport content="width=device-width"><title>${title}</title><body style="margin:20px;font:18px sans-serif"><p id=who>${member ? "회원님" : "손님"}</p>${body}<script>fetch("/size?v="+innerWidth+"x"+innerHeight)</script>`); };
   if (u.pathname === "/start") { r.writeHead(302, { "set-cookie": "member=1; Path=/", location: "/code" }); return r.end(); }
-  if (u.pathname === "/code") return html("인증번호", `<form action=/all><label for=c>인증번호</label><input id=c name=v autocomplete=one-time-code inputmode=numeric><button>확인</button></form>`);
+  if (u.pathname === "/code") return html("인증번호", `<form action=/all><label for=c>인증번호</label><input id=c name=v autocomplete=one-time-code inputmode=numeric ${at(110)}><button ${at(160)}>확인</button></form>`);
   if (u.pathname === "/all") { got.code = v; got.member = member; return html("여러 가지", `<input type=file id=f ${at(60)} onchange="fetch('/file?v='+encodeURIComponent([...this.files].map((x)=>x.name+x.size+x.type).join()))">
     <button ${at(110)} onclick="window.open('/popup')">새 창 로그인</button><button ${at(160)} onclick="fetch('/ask?v='+confirm('보낼까요?'))">물어보기</button>
     <iframe src="http://localhost:${site.address().port}/frame" ${at(210, "border:0")}></iframe><input id=t autocomplete=off ${at(260)}><button ${at(310)} onclick="location.href='/done?v='+encodeURIComponent(t.value)">다음</button><button ${at(310, "left:240px;width:100px")} onclick="location.href='/more'">안내 보기</button><script>onmessage=(e)=>{document.title=e.data}</script>`); }
@@ -87,18 +87,14 @@ try {
   phone.on("pageerror", (e) => console.log("휴대폰 오류", e.message));
   phone.on("dialog", (d) => { got.asked = d.message(); d.accept(); });
   await phone.goto(link);
-  await phone.waitForSelector("#s-card:not([hidden])", { timeout: 15000 });
-  await (await phone.$("#card-fields input")).fill("482913");
-  if (got.code === undefined) await phone.click("#card-go", { timeout: 1500 }).catch(() => {});
-  check("인증번호가 그 탭에 들어감", await until(() => got.code === "482913"), got.code);
-  check("원래 있던 로그인이 그대로임", got.member === true);
-
   const live = () => phone.waitForSelector("#s-screen:not([hidden])", { timeout: 15000 }).then(() => phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 })).then(() => sleep(700));
   // The page is shown at its own size.
   const tap = async (x, y) => { const box = await phone.locator("#shot-img").boundingBox(), k = box.width / +got.size.split("x")[0]; await phone.mouse.click(box.x + x * k, box.y + y * k); };
   const typing = () => phone.waitForFunction(() => document.activeElement?.id === "typer", null, { timeout: 5000 }).then(() => sleep(400)).then(() => true, () => false);
-  await live();
-  check("실제 화면이 휴대폰에 옴", true);
+  await live(); await tap(100, 128); await typing(); await phone.keyboard.type("482913"); await sleep(500); await phone.keyboard.press("Enter");
+  check("인증번호가 그 탭에 들어감", await until(() => got.code === "482913"), got.code);
+  check("원래 있던 로그인이 그대로임", got.member === true);
+  await sleep(1200); await live();
   await tap(60, 78);
   check("파일 고르기가 휴대폰에 뜸", await until(() => phone.isVisible("#pick-body input[type=file]")));
   await phone.setInputFiles("#pick-body input", { name: "여권 사진.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(300000, 7) }).catch(() => {});

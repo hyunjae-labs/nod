@@ -104,14 +104,14 @@ for (const late of [100, 2150]) await t(`2 카드가 뜬 뒤 칸이 다시 그�
   await sleep(late); await p.click("#card-go").catch(() => {}); await sleep(1200);
   const v = await page.evaluate(() => ({ memo: memo.value, em: em.value, pw: pw.value, sent: window.sent }));
   if (v.memo || v.em === "pw-1234") return "다른 칸에 들어감 " + JSON.stringify(v);
-  if (!(await until(async () => (await p.textContent("#card-fields")).includes("공개 메모")))) return "새 카드가 안 뜸";
+  if (!(await until(() => vis(p, "s-screen")))) return "모르는 칸이 섞였는데 실제 화면이 안 뜸";
 });
 for (const [name, path] of [["처리 중 화면", "/spin"], ["빈 화면", "/blank"], ["비활성화된 칸", "/disable"]])
   await t(`3 로그인 처리 중(${name})을 끝났다고 하지 않음`, path, async ({ p, card, login, wait }) => {
     await card(); const w = wait(); await login();
     const t0 = Date.now(); while (Date.now() - t0 < 6500) { if (await vis(p, "s-done")) return `${Date.now() - t0} ms 만에 끝났다고 함`; await sleep(60); }
     if (w.done) return "wait가 끝남";
-    if (path !== "/disable" && !(await until(async () => (await p.locator(".otp").count()) === 1))) return "인증번호 카드로 안 넘어감";
+    if (path !== "/disable" && !(await until(async () => (await vis(p, "s-screen")) && !(await vis(p, "shot-wait"))))) return "인증번호 화면으로 안 넘어감";
   });
 await t("3 근거가 뚜렷하지 않으면 사람에게 확인을 받음", "/unclear", async ({ p, card, login }) => {
   await card(); await login(); await sleep(6000);
@@ -196,8 +196,10 @@ await t("13 끄는 중에 휴대폰이 끊겨도 마우스가 눌린 채 남지 
   if ((await page.evaluate(() => window.down)) !== 1) return "(대조) 눌리지 않음";
   await p.close(); if (!(await until(async () => (await page.evaluate(() => window.down)) === 0))) return "눌린 채 남음";
 });
-await t("14 인증번호는 키 입력으로 들어감", "/keyotp", async ({ p, page, card }) => {
-  await card(); await p.fill("#card-fields input", "482913"); await p.click("#card-go").catch(() => {}); await sleep(900);
+await t("14 인증번호는 키 입력으로 들어감", "/keyotp", async ({ p, page }) => {
+  await until(async () => (await vis(p, "s-screen")) && !(await vis(p, "shot-wait"))); await sleep(500);
+  const at = await page.evaluate(() => { const r = c.getBoundingClientRect(); return [(r.x + r.width / 2) / innerWidth, (r.y + r.height / 2) / innerHeight]; }), b = await p.locator("#shot-img").boundingBox();
+  await p.touchscreen.tap(b.x + at[0] * b.width, b.y + at[1] * b.height); await sleep(350); await p.keyboard.type("482913"); await sleep(900);
   const v = await page.evaluate(() => [window.k, c.value].join("/")); if (v !== "482913/482913") return v;
 });
 await t("15 같은 탭을 또 부탁하면 같은 링크", "/form", async ({ card, link, page }) => {

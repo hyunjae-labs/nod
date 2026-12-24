@@ -350,6 +350,8 @@ export class Tab extends EventEmitter {
     const r = [...(this.under || [])].findLast(([, r]) => r.page && r.first - 500 < since);
     if (r) this.upTo(r[0]);
   }
+  // Since when the next page is on its way (0: it is not). Until it is there, this one answers nothing it is asked.
+  get leaving() { const at = [...(this.under?.values() || [])].filter((r) => r.page).map((r) => r.first); return at.length ? Math.min(...at) : 0; }
   // The end of a frame from another site (an advert, a card company) is reported to that frame only: not waited for long.
   quiet(ms) {
     const now = Date.now();
@@ -375,7 +377,7 @@ export class Tab extends EventEmitter {
   // The frame id behind the iframe element HIT_JS kept.
   async frameOf(frameId = this.id) {
     const { executionContextId } = await this.send("Page.createIsolatedWorld", { frameId, worldName: "nod" });
-    const { result } = await this.send("Runtime.evaluate", { expression: "window.__pick", contextId: executionContextId });
+    const { result } = await this.send("Runtime.evaluate", { expression: "window.__frame", contextId: executionContextId });
     return (await this.send("DOM.describeNode", { objectId: result.objectId })).node.frameId;
   }
   close() { try { this.ws.close(); } catch {} }

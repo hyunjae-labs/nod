@@ -20,7 +20,7 @@ const PHONES = {
   "Galaxy S8": { engine: "chromium", device: devices["Galaxy S8"] },
   "Pixel 7": { engine: "chromium", device: devices["Pixel 7"] },
 };
-const SCREENS = ["connect", "card", "otp", "screen", "pick", "file", "done", "lost", "end"];
+const SCREENS = ["connect", "card", "screen", "code", "login", "pick", "file", "done", "lost", "end"];
 const VARIANTS = [
   { name: "기본" },
   { name: "키보드", keyboard: true },
@@ -35,7 +35,7 @@ const CHECK = (want) => {
   const scr = [...document.querySelectorAll(".screen")].find((s) => !s.hidden);
   const issues = [];
   if (!scr) return ["no screen"];
-  if (scr.id !== "s-" + ({ otp: "card", file: "pick" }[want] || want)) return ["shows " + scr.id + " instead"];
+  if (scr.id !== "s-" + ({ code: "screen", login: "screen", file: "pick" }[want] || want)) return ["shows " + scr.id + " instead"];
   if (document.documentElement.scrollWidth > innerWidth + 1) issues.push(`wider than screen: ${document.documentElement.scrollWidth} > ${innerWidth}`);
   const kids = [...scr.children].filter((e) => !e.hidden && getComputedStyle(e).display !== "none" && !e.classList.contains("grow"));
   const rects = kids.map((e) => ({ e, r: e.getBoundingClientRect(), n: e.id || e.className || e.tagName }));
@@ -45,8 +45,8 @@ const CHECK = (want) => {
     if (gap < 12 - 0.5) issues.push(`gap ${gap.toFixed(1)}px between ${a.n} and ${b.n}`);
   }
   for (const { r, n } of rects) if (r.left < -0.5 || r.right > innerWidth + 0.5) issues.push(`${n} sticks out sideways`);
-  // inside blocks: fields, otp cells and buttons must not overlap each other
-  const parts = [...scr.querySelectorAll(".box, .otp, .cta, .site, .hint, .alert, .shot, label, h1, .lead, .note")].filter((e) => !e.hidden && e.offsetParent !== null);
+  // inside blocks: fields and buttons must not overlap each other
+  const parts = [...scr.querySelectorAll(".box, .cta, .site, .hint, .alert, .shot, label, h1, .lead, .note")].filter((e) => !e.hidden && e.offsetParent !== null);
   for (let i = 0; i < parts.length; i++) for (let j = i + 1; j < parts.length; j++) {
     const a = parts[i], b = parts[j];
     if (a.contains(b) || b.contains(a)) continue;
@@ -79,7 +79,7 @@ for (const [phoneName, { engine, device }] of Object.entries(PHONES)) {
       await page.goto(`${PAGE}?${q}`);
       if (v.font) await page.addStyleTag({ content: `html{font-size:${v.font * 100}%}` });
       await page.waitForTimeout(120);
-      if (v.keyboard && (sname === "card" || sname === "otp")) await page.focus("#card-fields input").catch(() => {});
+      if (v.keyboard && /^(card|code|login)$/.test(sname)) await page.focus(sname === "card" ? "#card-fields input" : "#typer").catch(() => {});
       const issues = await page.evaluate(CHECK, sname);
       if (broken) issues.push("script error: " + broken);
       total++;
