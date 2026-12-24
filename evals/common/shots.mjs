@@ -5,7 +5,7 @@ import { parse } from "./dom.mjs";
 
 const site = await import(pathToFileURL(resolve(process.argv[2], "site.mjs")));
 // what goes into the boxes for the pictures "-part" (the first box) and "-filled" (all of them)
-const FILL = { uid: "gildong90", upw: "xxxxxxxxxxxx", mail: "mina.park@fernmail.net", ...site.fill };
+const FILL = { uid: "gildong90", upw: "xxxxxxxxxxxx", mail: "mina.park@fernhollowmail.net", ...site.fill };
 const GAP = "      ";
 
 function box(e) {

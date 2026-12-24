@@ -1,4 +1,4 @@
-const H = "https://booking.sodam-space.com";
+const H = "https://booking.sodamspace-rooms.com";
 const ROOMS = [
   ["느티나무", 8, "24,000원", "예약 가능"],
   ["은행나무", 4, "14,000원", "예약 가능"],

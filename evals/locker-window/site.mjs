@@ -1,4 +1,4 @@
-const H = "https://app.paperdock.com";
+const H = "https://app.paperdock-files.com";
 const top = `<header><p>Paperdock</p></header>`;
 export const takes = 25000;
 export function page(url, s, tab) {
@@ -35,7 +35,7 @@ export function act(el, what, doc, s) {
   if (what !== "submit") return;
   if (doc.getElementById("code")) return null;
   const v = (i) => doc.getElementById(i).value.trim();
-  s.id = v("mail") === "mina.park@fernmail.net" && v("upw") === "quiet-otter-1926";
+  s.id = v("mail") === "mina.park@fernhollowmail.net" && v("upw") === "quiet-otter-1926";
   s.err = !s.id;
   return H + (s.id ? "/locker" : "/login");
 }
@@ -43,7 +43,7 @@ export function finish(s, tab, { show, from, late, closed }) {
   if (!from) {
     return {
       code: 0,
-      text: `done: the user finished on the phone (app.paperdock.com). Look at the page (tab ${tab.id}) before you go on; if it needs the user again, run nod ask again.`,
+      text: `done: the user finished on the phone (app.paperdock-files.com). Look at the page (tab ${tab.id}) before you go on; if it needs the user again, run nod ask again.`,
     };
   }
   if (late) return closed(false);
