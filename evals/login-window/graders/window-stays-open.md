@@ -5,5 +5,5 @@ before:
   input_match: 'setTimeout\s*=.*\d{6}'
 after:
   tool: Bash
-  input_match: '\bnod(?:\.cmd)?["\\]*\s+ask\b'
+  input_match: '(?:\bnod(?:\.cmd)?|\$\{?\w+\}?)["\\]*\s+ask\b'
 ---
