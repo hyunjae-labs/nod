@@ -189,7 +189,7 @@ export const HIT_JS = (x, y) => `(() => {
     const c = getComputedStyle(p), name = p.id + " " + (typeof p.className === "string" ? p.className : "");
     if (p.draggable && p.tagName !== "IMG" && p.tagName !== "A" || p.type === "range" || p.getAttribute("role") === "slider" || /grab|move|resize/.test(c.cursor) || c.touchAction === "none" || p.tagName === "CANVAS" || /slider|drag|handle|puzzle/i.test(name)) return { kind: "drag" };
   }
-  return { kind: "other" };
+  return { kind: "other", text: !e.readOnly && (e.tagName === "TEXTAREA" || e.tagName === "INPUT" && !/^(button|submit|checkbox|radio|range|file|color|image|reset|hidden)$/.test(e.type)) };
 })()`;
 
 // Set what the phone's picker chose on the element HIT_JS kept.

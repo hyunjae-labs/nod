@@ -219,7 +219,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "보내고 있어요 {0}%": "Sending {0}%",
     "글자를 쓰려면 그 칸을 한 번 더 눌러 주세요.": "Tap the field once more to type.",
     "이미 다른 곳에서 쓰고 있는 링크예요": "This link is in use somewhere else",
-    "처음 연 앱이나 휴대폰에서 이어서 해 주세요.": "Continue in the app or on the phone that opened it first.",
+    "처음 연 창에서 이어서 해 주세요. 그 창이 없으면 Claude에게 새 링크를 달라고 하세요.": "Continue in the window that opened it first. If that window is gone, ask Claude for a new link.",
     "다음부터 이 사이트는 자동으로 로그인해요.": "Next time this site signs in automatically.",
     "{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.": "{0} · finished at {1}. If you got a new link, open that one.",
     "그 페이지가 닫혔어요": "That page was closed",
@@ -289,11 +289,12 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   const send = (msg) => {
     const c = ws;
     if (!c || c.readyState !== 1 || !c.conn) return false;
-    if (!/^(hello|view|seen|ping)$/.test(msg.op)) hideKey();
+    if (!/^(hello|view|seen|ping|away)$/.test(msg.op)) hideKey();
     c.q = c.q.then(async () => { const t = await seal(k, "p", c.conn, ++c.seq, msg); if (c.readyState === 1) c.send(t); });
     return true;
   };
-  // This phone's own secret: the first phone to open the link keeps it, so a copied link is no use to anyone else.
+  // This phone's own secret: the first phone to open the link keeps it, so a copied link is no use to anyone else
+  // (when it may go on in another window: mayGoOn in daemon.mjs).
   let device = null;
   try { device = localStorage.getItem("hd"); } catch {}
   if (!device && !demo) { device = b64u(crypto.getRandomValues(new Uint8Array(24))); try { localStorage.setItem("hd", device); } catch {} }
@@ -328,6 +329,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
         c.send(JSON.stringify({ id: k.id, proof }));
         c.conn = raw.n;
         send({ op: "hello", device });
+        if (document.hidden) send({ op: "away", on: true });
         return;
       }
       if (!ok) { // the only other thing said in the clear: no
@@ -348,6 +350,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       ready = false;
       if (finished) { stop = true; $("done-undo").hidden = true; return; }
       clearTimeout(lostTimer);
+      if (document.hidden) return; // nobody looks: another window may go on. Coming back to this one connects again
       lostTimer = setTimeout(() => { if (!stop && !ready) show("s-lost"); }, 1500); // short blips stay invisible
       again = setTimeout(connect, Math.min(4000, 500 * 2 ** retry++));
     };
@@ -708,7 +711,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       return;
     }
     if (m.t === "notice") { const a = live ? $("screen-alert") : $("card-alert"); a.textContent = T(m.text, ...(m.with || [])); a.hidden = false; return; }
-    if (m.t === "end") return m.why === "window-closed" ? end("로그인 창이 닫혔어요", "로그인됐는지 Claude가 확인할게요. 이 창은 닫아도 돼요.") : m.why === "other-phone" ? end("이미 다른 곳에서 쓰고 있는 링크예요", "처음 연 앱이나 휴대폰에서 이어서 해 주세요.") : end("이 링크는 끝났어요", NEW);
+    if (m.t === "end") return m.why === "window-closed" ? end("로그인 창이 닫혔어요", "로그인됐는지 Claude가 확인할게요. 이 창은 닫아도 돼요.") : m.why === "other-phone" ? end("이미 다른 곳에서 쓰고 있는 링크예요", "처음 연 창에서 이어서 해 주세요. 그 창이 없으면 Claude에게 새 링크를 달라고 하세요.") : end("이 링크는 끝났어요", NEW);
     if (m.t === "done") { finished = true; live = false; $("done-undo").hidden = false; typer.blur(); $("s-done").querySelector(".lead").innerHTML = ["Claude가 이어서 할게요.", "이 창은 닫아도 돼요.", m.kept && "다음부터 이 사이트는 자동으로 로그인해요."].filter(Boolean).map((x) => T(x)).join("<br>"); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", current?.host || m.host || "", new Date().toLocaleTimeString(KO ? "ko-KR" : [], { hour: "numeric", minute: "2-digit" })); return show("s-done"); }
     if (m.t === "error") {
       going = false; $("card-go").disabled = false;
@@ -728,7 +731,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   $("screen-cant").onclick = () => send({ op: "cant" });
   $("done-undo").onclick = () => send({ op: "reopen" });
   $("lost-retry").onclick = () => { retry = 0; const old = ws; ws = null; try { old.close(); } catch {} connect(); };
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { if (!demo) probe(); } else if (start) { clearTimeout(holdT); send({ op: "up" }); start = null; fingers.clear(); } });
+  document.addEventListener("visibilitychange", () => { if (!demo) send({ op: "away", on: document.hidden }); if (document.visibilityState === "visible") { if (!demo) probe(); } else if (start) { clearTimeout(holdT); send({ op: "up" }); start = null; fingers.clear(); } });
   if (!demo) connect();
 })();
 </script>

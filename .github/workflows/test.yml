@@ -63,6 +63,9 @@ jobs:
       - name: login windows that close by themselves
         if: always()
         run: node test/popup.mjs && E2E_AT=chrome node test/popup.mjs
+      - name: the same link opened again in another window
+        if: always()
+        run: node test/again.mjs
       - name: every kind of step
         if: always()
         run: node test/coverage.mjs && node test/alert.mjs && node test/language.mjs

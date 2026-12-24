@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS } from "./page.mjs";
 
-export const VERSION = "2.7.6";
+export const VERSION = "2.7.7";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -50,7 +50,7 @@ function writePrivate(path, text) {
 const SESSIONS_FILE = join(DIR, "sessions.json");
 const sessions = new Map(); // id -> session
 function saveSessions() {
-  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, created, opened, last }) => ({ key, id, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, created, opened, last }));
+  const out = [...sessions.values()].filter((s) => !s.gone).filter((s) => !s.done).map(({ key, id, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, nets, entered, start, created, opened, last }) => ({ key, id, tab, at, profile, openUrl, loadedAt, back, opener, seen, why, base, device, nets, entered, start, created, opened, last }));
   writePrivate(SESSIONS_FILE, JSON.stringify(out));
 }
 async function loadSessions() {
@@ -474,7 +474,7 @@ async function follow(s) {
   const all = await browserOf(s).targets();
   const child = all.find((t) => t.openerId === s.tab && t.targetId !== s.tab && (isWeb(t.url) || t.url === "about:blank") && !(s.seen ||= []).includes(t.targetId));
   let to = null;
-  if (child) { s.seen.push(child.targetId); (s.back ||= []).push(s.tab); to = child.targetId; }
+  if (child) { s.entered = true; s.seen.push(child.targetId); (s.back ||= []).push(s.tab); to = child.targetId; }
   else if (!all.some((t) => t.targetId === s.tab)) {
     while (s.back?.length && !to) { const b = s.back.pop(); if (all.some((t) => t.targetId === b)) to = b; }
     if (!to) {
@@ -710,6 +710,7 @@ async function handle(s, m) {
       if (!s.live) return;
       const [x, y] = point(s, m), h = await hit(s, t, x, y);
       s.picked = h;
+      if (!h.info.text) enter(s); // a button, a link, a key of a keypad drawn on the page
       // A list or a calendar opens as a window of the computer, which the phone cannot see: use the phone's own.
       if (h.info.kind === "select" || h.info.kind === "date") return push(s, { t: "pick", ...h.info });
       acted(s);
@@ -743,6 +744,7 @@ async function handle(s, m) {
         await press(t, "mouseMoved", f.sx, f.sy, 0);
         await press(t, "mousePressed", f.sx, f.sy, 1);
         f.pressed = true;
+        enter(s);
       }
       if (f.pressed) await press(t, "mouseMoved", x, y, 1);
       else await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: f.sx, y: f.sy, deltaX: f.x - x, deltaY: f.y - y });
@@ -814,6 +816,49 @@ async function upload(s, m) {
 // ---- phone connections -----------------------------------------------------------------------------------------
 const kindOf = (ua = "") => (/iPhone|iPad|Android|Macintosh|Windows|Linux/.exec(ua)?.[0] || "?").replace("Macintosh", "Mac") + " " + (/KAKAOTALK|Telegram|Line|CriOS|EdgiOS|FxiOS|SamsungBrowser|Edg|Firefox|Chrome/i.exec(ua)?.[0] || (/Safari/.test(ua) ? "Safari" : "in an app"));
 const hash = (v) => createHash("sha256").update(String(v)).digest("base64url");
+// Which internet connection a phone comes from, as a hash that means something for this one link only. The address is
+// Cloudflare's word (it replaces whatever a visitor claims); on any other way in it is unknown. Of an IPv6 address
+// only the network's part counts: a phone changes the rest by itself.
+function netOf(s, conn) {
+  const ip = conn.ip || "";
+  if (!ip.includes(":")) return ip && hash(s.id + ip);
+  const [a, b] = ip.split("::"), left = a ? a.split(":") : [];
+  while (b !== undefined && left.length < 8 - (b ? b.split(":").length : 0)) left.push("0");
+  return hash(s.id + left.slice(0, 4).map((x) => parseInt(x, 16) || 0).join(":"));
+}
+
+// ---- who may use a link
+// The first window that does something keeps it. But the same person often comes back in another one: a private tab
+// is a new phone every time, a link tapped again in the chat opens a new tab. So once nobody looks at the first window
+// any more, another one may go on: always while the page is as it was before anyone came (it shows no more than an unused
+// link does), and after something was typed, pressed or opened only from the same internet connection.
+function enter(s) { if (!s.entered) { s.entered = true; saveSessions(); } }
+function own(s, conn) {
+  const net = netOf(s, conn);
+  if (s.device === conn.device && (!net || s.nets?.includes(net))) return;
+  s.nets = [...((s.device === conn.device && s.nets) || []), net].filter(Boolean).slice(-6);
+  s.device = conn.device;
+  saveSessions();
+}
+async function addressOf(s) {
+  const t = (await browserOf(s).openNow().catch(() => null))?.find((x) => x.targetId === s.tab);
+  return t ? t.url.split("#")[0] : null;
+}
+async function mayGoOn(s, conn) {
+  const first = s.phone, owner = s.device, net = netOf(s, conn);
+  const known = () => !!net && !!s.nets?.includes(net);
+  if (!known()) {
+    const now = s.entered ? null : await addressOf(s);
+    if (!now || now !== s.start) return false;
+  }
+  if (first?.open && !first.away && (await first.answers(1500))) return false;
+  if (s.device !== owner || (s.phone !== first && s.phone?.open)) return false; // someone was quicker
+  if (s.entered && !known()) return false;
+  if (known()) own(s, conn); else s.device = null;
+  log("another window goes on with the link");
+  return true;
+}
+
 let strangers = 0; // connections that have not proved a key yet
 
 function onPhone(conn) {
@@ -843,13 +888,13 @@ function onPhone(conn) {
     if (!s) { // 2. which phone: the first one that does something keeps the link (opening alone does not: a preview
       // program may open it, or the user moves from KakaoTalk's browser to Safari)
       if (msg.op !== "hello" || !/^[\w-]{20,64}$/.test(msg.device || "")) return conn.close(1008);
-      const d = hash(msg.device);
-      if (cand.device && cand.device !== d) { conn.send(await K.seal(cand.k, "c", conn.nonce, 1, { t: "end", why: "other-phone" })); return setTimeout(() => conn.close(4000), 50); }
+      const d = conn.device = hash(msg.device);
+      if (cand.device && cand.device !== d && !(await mayGoOn(cand, conn))) { conn.send(await K.seal(cand.k, "c", conn.nonce, 1, { t: "end", why: "other-phone" })); return setTimeout(() => conn.close(4000), 50); }
       if (cand.phone && cand.phone !== conn) cand.phone.close(4001); // the newest page: a reload, or Safari after KakaoTalk
-      conn.device = d;
       s = cand;
       s.phone = conn;
-      if (!s.opened) { s.opened = Date.now(); s.first = true; }
+      if (s.device === d) own(s, conn); // it may have changed from Wi-Fi to mobile data
+      if (!s.opened) { s.opened = Date.now(); s.first = true; addressOf(s).then((u) => { s.start = u; saveSessions(); }); }
       s.last = Date.now();
       saveSessions();
       // Which kind of device, and four letters that tell whether it is the same one as before: enough to answer "who was that?".
@@ -869,7 +914,9 @@ function onPhone(conn) {
     }
     if (msg.op === "ping") return push(s, { t: "pong" });
     if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return pumpFrames(s, conn); }
-    if (!s.device && msg.op !== "view") { s.device = conn.device; saveSessions(); }
+    if (msg.op === "away") { conn.away = msg.on === true; return; }
+    if (!s.device && msg.op !== "view") own(s, conn);
+    if (/^(fill|pick|file|back|done)$/.test(msg.op) || (msg.op === "edit" && msg.s) || (msg.op === "key" && msg.k === "Enter")) enter(s);
     if (!alive(s)) return finish(s, "expired");
     s.last = Date.now();
     s.busy = true;
@@ -884,8 +931,10 @@ function onPhone(conn) {
         inSeq = seq;
         if (msg.op === "ping") return push(s, { t: "pong" });
         if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return; }
+        if (msg.op === "away") { conn.away = msg.on === true; return; }
         if (msg.op !== "dialog") return;
-        s.device ||= conn.device;
+        if (!s.device) own(s, conn);
+        enter(s);
         acted(s);
         answer(s, msg.ok, msg.text);
       }).catch(() => {});
@@ -951,7 +1000,7 @@ const useBackup = () => backup ? Promise.resolve(backup) : (opening ||= openBack
 function moveLinks(url) {
   for (const s of sessions.values()) {
     if (!alive(s) || !s.base || s.base === url || (backup && s.base === backup)) continue;
-    s.base = url; s.device = null; s.moved = true;
+    s.base = url; s.device = s.nets = null; s.moved = true;
     if (!s.opened) s.created = Date.now(); else s.last = Date.now();
     for (const w of s.waiters.splice(0)) w();
   }
@@ -1123,7 +1172,7 @@ phoneServer.on("upgrade", (req, socket) => {
   socket.on("error", () => {});
   const from = req.headers.origin;
   if (pathOf(req) !== "/ws" || !goodHost(req.headers.host) || (from && from.replace(/^https?:\/\//, "") !== req.headers.host)) return socket.destroy();
-  acceptUpgrade(req, socket, (conn) => { conn.kind = kindOf(req.headers["user-agent"]); onPhone(conn); });
+  acceptUpgrade(req, socket, (conn) => { conn.kind = kindOf(req.headers["user-agent"]); if (!/\.ts\.net/i.test(req.headers.host)) conn.ip = String(req.headers["cf-connecting-ip"] || ""); onPhone(conn); });
 });
 
 const apiServer = createServer((req, res) => {

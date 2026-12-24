@@ -30,6 +30,7 @@ class Conn extends EventEmitter {
     this.parts = [];
     this.partsLen = 0;
     this.open = true;
+    this.count = 0; // pieces heard so far
     socket.on("data", (d) => this._data(d));
     socket.on("close", () => this._closed());
     socket.on("error", () => this._closed());
@@ -47,6 +48,7 @@ class Conn extends EventEmitter {
   _data(d) {
     if (!this.open) return;
     this.heard = Date.now();
+    this.count++;
     this.buf = Buffer.concat([this.buf, d]);
     for (;;) {
       if (this.buf.length < 2) return;
@@ -88,6 +90,13 @@ class Conn extends EventEmitter {
     if (n >= 126 && n < 65536) { head[0] = 0x80 | op; head[1] = 126; head.writeUInt16BE(n, 2); }
     else if (n >= 65536) { head[0] = 0x80 | op; head[1] = 127; head.writeBigUInt64BE(BigInt(n), 2); }
     try { this.socket.write(Buffer.concat([head, payload])); } catch { this._closed(); }
+  }
+  // Is the other side still there? False when nothing is heard from it for that long.
+  async answers(ms) {
+    const asked = Date.now(), before = this.count;
+    this._frame(0x9, Buffer.alloc(0));
+    while (this.open && Date.now() - asked < ms) { await new Promise((r) => setTimeout(r, 50)); if (this.count > before) return true; }
+    return false;
   }
   send(text) { this._frame(0x1, Buffer.from(text, "utf8")); }
   sendBytes(u8) { this._frame(0x2, Buffer.from(u8.buffer, u8.byteOffset, u8.length)); }
