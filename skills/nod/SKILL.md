@@ -135,7 +135,6 @@ A browser the user already uses can be handed over too, with the logins it alrea
 - Working in a tab with Aside's own tool? Name it with `--match` and it goes to the phone as it is. Do not touch it until the link is done.
 - Aside says yes to a site's confirm window by itself, at once. The phone then shows what was asked. So before a link for a step where a yes cannot be taken back (pay, send, delete), look at what the button does, or use another browser.
 - A tab nod opened there closes when nod lets go of Aside (after hours without use, or when nod restarts); a tab you named stays, and can only be closed by the tool that opened it.
-- While the link is live, the page there sees a small screen along with the small window. If a site refuses the step for that, use Chrome or nod's own browser.
 
 **ego lite:**
 - It keeps logins per profile. nod uses the first one; if the user is not signed in there, add `--profile <name>` (a wrong name prints the list).
