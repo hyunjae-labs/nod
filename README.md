@@ -57,6 +57,8 @@ Tested by `test/coverage.mjs`: login on one or two pages, one-time codes (also s
 
 The payment tests use practice pages; a real purchase has not been tried yet. Windows and Linux are tested on GitHub's machines with a simulated phone.
 
+What Claude does with the skill is measured in [`evals/`](evals/README.md): situations from real use, each played through in a real Claude Code session, with the results.
+
 Not possible from the phone; it says so and points to another way (another login the site offers, or `nod at-computer`): passkeys and fingerprints of the computer, security programs and certificates installed on the computer, sites that refuse logins in a driven browser, a site that wants a camera. nod does not disguise itself to such sites.
 
 ## Saved logins
