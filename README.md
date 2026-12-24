@@ -20,9 +20,24 @@ You are out, Claude is working in a browser on your computer, and the site asks 
 
 Works on macOS, Windows and Linux, without admin rights, accounts or open ports. Free, MIT licence.
 
-## How it works
+## Architecture
 
-![Claude gets stuck at a login and sends a link; you do that one step on the phone; it carries on in the same tab](docs/how-en.png)
+<img src="docs/architecture-en.png" width="520" alt="Claude Code calls the nod daemon; the daemon reaches the site tab through a Chrome extension and CDP, and the phone page through a Cloudflare Quick Tunnel">
+
+| Part | What it does | Built with |
+|---|---|---|
+| Skill | decides whether Claude does the step itself or hands it over | Claude Code plugin |
+| Daemon | reads the tab, types, decides when it is done, keeps the links | Node.js, kept running by launchd, systemd or the Windows logon |
+| Extension | carries the daemon's commands to the tab | Manifest V3, `chrome.debugger` |
+| Phone page | shows the picture, sends taps and text | WebSocket, Canvas, Web Crypto |
+| Tunnel | reaches the phone without touching the router | Cloudflare Quick Tunnel |
+
+- **No debugging port.** Chrome is started as an ordinary browser and the extension runs the CDP commands. Google's sign-in turned away a Chrome started with `--remote-debugging-port`.
+- **The key is only in the part of the link after `#`**, which browsers never send. HKDF derives an HMAC key (the phone proves it holds the link) and an AES-256-GCM key from it; every message is bound to its direction, connection and number, so it cannot be replayed.
+- **The page keeps its own size.** The phone gets the real picture from `Page.startScreencast` and zooms by itself. Some sites refuse a desktop browser that claims a phone-sized screen.
+- **"Finished" needs evidence**: something new on the page, such as a log-out link, and a page that has come to rest. Without it, the phone asks.
+
+nod has no npm dependencies at run time. Why some rules are the way they are: [docs/DESIGN.md](docs/DESIGN.md). The longer story: [blog post](https://hyunjae-labs.github.io/posts/nod/) (Korean).
 
 ## Install
 

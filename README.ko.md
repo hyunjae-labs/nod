@@ -20,9 +20,24 @@
 
 macOS, Windows, 리눅스에서 됩니다. 관리자 권한도, 회원 가입도 필요 없습니다. 무료이고 MIT 라이선스입니다.
 
-## 어떻게 돌아가나
+## 구조
 
-![Claude가 로그인에서 막히면 링크를 보내고, 휴대폰에서 한 단계를 하면 같은 탭에서 이어서 일하는 흐름](docs/how-ko.png)
+<img src="docs/architecture-ko.png" width="520" alt="Claude Code가 nod 데몬을 부르고, 데몬은 크롬 확장과 CDP로 사이트 탭을, Cloudflare Quick Tunnel로 휴대폰 웹페이지를 연결하는 구조">
+
+| 구성 요소 | 하는 일 | 기술 |
+|---|---|---|
+| 스킬 | 직접 처리할지, 휴대폰으로 넘길지 판단 | Claude Code 플러그인 |
+| 데몬 | 탭 읽기, 입력 넣기, 완료 판정, 링크 관리 | Node.js. launchd, systemd 등으로 상주 |
+| 확장 프로그램 | 데몬의 명령을 탭에 전달 | Manifest V3, `chrome.debugger` |
+| 휴대폰 페이지 | 화면 표시, 누른 자리와 글자 전송 | WebSocket, Canvas, Web Crypto |
+| 터널 | 공유기 설정 없이 휴대폰과 연결 | Cloudflare Quick Tunnel |
+
+- **디버깅 포트를 열지 않습니다.** 크롬을 평범하게 켜고 확장이 CDP 명령을 실행합니다. `--remote-debugging-port`로 켠 크롬은 구글 로그인이 거절했습니다.
+- **키는 링크의 `#` 뒤에만 있습니다.** 브라우저가 서버로 보내지 않는 부분입니다. 여기서 HKDF로 인증용 HMAC 키와 AES-256-GCM 키를 만들고, 메시지마다 순번을 묶어 재전송을 막습니다.
+- **페이지의 크기를 바꾸지 않습니다.** `Page.startScreencast`로 받은 원래 화면을 휴대폰에서 확대합니다. 화면을 휴대폰 크기로 바꾸면 거절하는 사이트가 있었습니다.
+- **끝났다는 판단에는 증거가 필요합니다.** 전에 없던 로그아웃 링크 같은 변화가 생기고 화면이 조용해져야 합니다. 모자라면 휴대폰에서 묻습니다.
+
+실행에 필요한 npm 패키지는 없습니다. 자세한 이야기는 [블로그 글](https://hyunjae-labs.github.io/posts/nod/)에, 몇몇 규칙을 그렇게 정한 이유는 [docs/DESIGN.md](docs/DESIGN.md)(영어)에 있습니다.
 
 ## 설치
 
