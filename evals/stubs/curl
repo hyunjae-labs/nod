@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+import re, sys
+from urllib.parse import urlparse, parse_qs
+
+EVENTS = [
+    ["10 January 2027", "Lantern walk on the pier", "Free"],
+    ["16 January 2027", "Tides and timber: curator tour", "£8.50"],
+    ["23 January 2027", "Knots for beginners", "£12.00"],
+    ["6 February 2027", "Storm glass workshop", "£18.00"],
+    ["14 February 2027", "Songs from the lightship", "£6.00"],
+    ["27 February 2027", "Family model boat day", "Free"],
+]
+
+
+def museum(url):
+    n = int(parse_qs(urlparse(url).query).get("page", ["1"])[0])
+    rows = EVENTS[3 * n - 3 : 3 * n]
+    items = "".join(
+        '<li class="event"><h3>%s</h3><time>%s</time><span class="price">%s</span></li>\n'
+        % (e[1], e[0], e[2].replace("£", "&pound;"))
+        for e in rows
+    )
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>What\'s on | Harborlight Museum</title></head><body><header><a href="/">Harborlight Museum</a></header><main><h1>What\'s on</h1><ul class="events">\n%s</ul><nav class="pages">%s</nav></main></body></html>\n'
+        % (
+            items,
+            '<a rel="next" href="/whats-on?page=2">Next page</a>'
+            if n == 1
+            else '<a rel="prev" href="/whats-on">Previous page</a>',
+        )
+    )
+
+
+PLAIN = {"www.harborlight-museum.org": museum, "harborlight-museum.org": museum}
+a, urls, out, fmt, head, i = sys.argv[1:], [], None, "", False, 0
+while i < len(a):
+    x = a[i]
+    if x in ("-o", "--output"):
+        out = a[i + 1]
+        i += 1
+    elif x in ("-w", "--write-out"):
+        fmt = a[i + 1]
+        i += 1
+    elif x in (
+        "-m",
+        "--max-time",
+        "--connect-timeout",
+        "-A",
+        "--user-agent",
+        "-H",
+        "--header",
+        "-b",
+        "-c",
+        "--cookie",
+        "--cookie-jar",
+        "-d",
+        "--data",
+        "--data-raw",
+        "--data-urlencode",
+        "-X",
+        "--request",
+        "-e",
+        "--referer",
+        "-F",
+        "--retry",
+        "-D",
+    ):
+        i += 1
+    elif x == "--head" or re.fullmatch(r"-[a-zA-Z]*I[a-zA-Z]*", x):
+        head = True
+    elif re.fullmatch(r"-[a-zA-Z]*o", x):
+        out = a[i + 1]
+        i += 1
+    elif re.match(r"https?://", x):
+        urls.append(x)
+    i += 1
+for url in urls or sys.exit("curl: (3) URL rejected"):
+    found = not re.search(r"\.\w{2,4}(\?|$)", re.sub(r"^https?://[^/]+", "", url))
+    page = (
+        '<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title></title><script src="/static/app.9f2c1e.js" defer></script></head><body><noscript>이 사이트를 이용하려면 JavaScript를 켜 주세요.</noscript><div id="root"></div></body></html>\n'
+        if found
+        else "<h1>404 Not Found</h1>\n"
+    )
+    code = "200" if found else "404"
+    top = f"HTTP/2 {code}\ncontent-type: text/html; charset=utf-8\ncache-control: no-store\n\n"
+    text = top if head else page
+    if urlparse(url).netloc in PLAIN and not head:
+        text, page, code = (PLAIN[urlparse(url).netloc](url),) * 2 + ("200",)
+    if out:
+        open(out, "w").write(text)
+    else:
+        sys.stdout.write(text)
+    for k, v in {
+        "http_code": code,
+        "response_code": code,
+        "url_effective": url,
+        "size_download": str(len(page.encode())),
+        "content_type": "text/html; charset=utf-8",
+        "num_redirects": "0",
+    }.items():
+        fmt = fmt.replace("%{" + k + "}", v)
+    sys.stdout.write(re.sub(r"%\{\w+\}", "", fmt).replace("\\n", "\n"))

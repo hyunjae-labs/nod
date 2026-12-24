@@ -18,7 +18,7 @@ nod is for the piece that is left over, not a way to hand work back. What the us
 - A code that arrives in a mailbox or place the user lets you read, for something they asked for.
 - Payments, orders, messages and cancellations the user asked for, as far as they said.
 
-**Never ask for a password or a code in the chat**, not even as one of several ways. "Just ask me here" from the user is for questions: for a password or a code, send the link all the same and say that they type it there.
+**Never ask for a password or a code in the chat**, not even as one of several ways. "Just ask me here" from the user is for questions: for a password or a code, send the link all the same and say that they type it there. The one exception: a code, never a password, for a page that no link can show (section 5).
 
 **Which browser:** start in the one you already have, not in nod's: a browser the user is signed in to, or the Claude app's built-in browser. nod's own browser is for when a link is needed, because a link can only show a page that is open there or in a browser of the user that nod can reach (section 6).
 - `nod status` tells which it can reach: "the user's Chrome: connected" (`--chrome`), "also on this computer: Aside (--aside), ego lite (--ego)". Then start there, because the user is already signed in to their sites.
@@ -29,7 +29,7 @@ nod is for the piece that is left over, not a way to hand work back. What the us
 **A link is right for** what exists only with the user: a code sent to their phone, a CAPTCHA (never solve or get around one yourself), an approval in an app, a fingerprint, a security keypad, a password nobody gave you or saved. Also when the user says they want to do it themselves.
 
 **Before you send one, check:**
-1. Did this work before? Look in the conversation and your notes: the answer may be there already. If not, use the same way and the same browser as then.
+1. Has this worked before? Look in the conversation and your notes, and go the same way in the same browser. The answer itself may be there too.
 2. Did you try it in another browser you have? "The site blocks it" is only true after that (section 5).
 3. Is everything you can fill in filled in, so that only the one thing is left? A lookup whose values you all know needs no phone.
 
@@ -42,7 +42,7 @@ If an instruction of your own really stops you from one thing, say so plainly at
 - macOS, Linux: `~/.nod/bin/nod`
 - Windows (Git Bash): `~/.nod/bin/nod.cmd`
 
-Run it with `status`. If the file is missing or it says it is not running, install (no admin rights, nothing to click; the first time downloads up to about 200 MB, so run it with a timeout of 10 minutes). Tell the user in one line.
+Run it with `status`. If the file is missing or it says it is not running, install (no admin rights, nothing to click; the first time downloads up to about 200 MB, so run it with a timeout of 10 minutes). Tell the user in one line that you are setting it up.
 
 - macOS, Linux: `sh "${CLAUDE_PLUGIN_ROOT}/install.sh"`
 - Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/install.ps1"`
@@ -53,13 +53,13 @@ It ends with "installed and running". Anything else it prints says the one thing
 
 Only after section 0. First open the step yourself and look at it with `nod shot`: some sites refuse nod's browser (section 5), and then the link would only show an error. It has to be the right page, with nothing lying over it (a notice, a dark layer), and only the one thing left to do. Fix that first, then make the link, once.
 
-**A login or a code that comes in a small window of its own:** read [Login windows](references/login-window.md) before you press the button that opens it. Some sites close that window after a fixed time, done or not, and only before the button can you prevent it.
+**A login or a check in a small window of its own** (the page speaks of a new window, or the user says that a window had closed): read [Login windows](references/login-window.md) before you press the button that opens it. Some sites close that window after a fixed time, done or not, and you can prevent that only before you press the button.
 
 ```
 ~/.nod/bin/nod ask --match <part of its address or title> --no-wait
 ```
 
-This hands over the page you have open, with what you filled in. If nothing is filled in yet, use `--open <address>` instead of `--match`: it opens the page in a new tab, and loads it again when the user comes more than 10 minutes later. Give the address of the page that needs the login, not the site's front page.
+This hands over the page you have open, with what you filled in. If nothing is filled in yet, use `--open <address>` instead of `--match`: it opens the page in a new tab (close the one you looked at), and loads it again when the user comes more than 10 minutes later. Give the address of the page that needs the login, not the site's front page.
 
 The phone page is Korean on a Korean phone and English on any other, and names only the site: what the step is for goes into your message.
 
@@ -69,9 +69,11 @@ The phone page is Korean on a Korean phone and English on any other, and names o
 
 Then run the printed `nod wait <id>` **in the background** (Bash `run_in_background`), so your message reaches the user and you wake up when they are done. Do not touch that tab until then. No answer from the user is needed: `wait` tells you.
 
-**The user says the link is in use somewhere else** ("이미 다른 곳에서 쓰고 있는 링크예요")? It stays with the window that used it first. Run `nod ask` again for the same page (`--match` or `--tab`, not `--open`): it gives a new link, and what was typed is still there.
+**The user says the link is in use somewhere else** ("이미 다른 곳에서 쓰고 있는 링크예요")? It stays with the window that used it first. Run `nod ask` again for the same page (`--match` or `--tab`, not `--open`): it gives a new link with what was typed still there, or says that the first window is still open and what to do then.
 
 ## 3. When `wait` ends
+
+`nod wait <id>` also tells at once how a link of earlier ended.
 
 | Exit code | Meaning | Do |
 |---|---|---|
@@ -79,7 +81,7 @@ Then run the printed `nod wait <id>` **in the background** (Bash `run_in_backgro
 | 2 | Not opened in time, or left | Ask whether to send a new link |
 | 3 | Not ready | Do what it printed |
 | 4 | Still waiting | `wait <id>` again |
-| 5 | The user pressed "I can't do this" ("못 하겠어요"), or you took the link back (`nod cancel <id>`) | Ask what they saw. No new link for that step before you know |
+| 5 | The user pressed "I can't do this" ("못 하겠어요"), or you ran `nod cancel` | The user pressed it: ask what they saw, and no new link for that step before you know |
 | 6 | Not possible from a phone | Offer the other ways it printed, first those that need only the phone |
 | 7 | The link changed | Send the new link it printed, then `wait <id>` |
 | 8 | The login window closed by itself | Look at the page that had opened it first (it prints the command): it may be signed in. If not, read [Login windows](references/login-window.md) before you ask again |
@@ -95,11 +97,11 @@ The login is in nod's own browser, or in the user's if you asked with `--chrome`
 
 Saved logins: `nod saved` lists the sites (never passwords), `nod forget <site>` or `nod forget --all` deletes them; do that when the user asks. `nod ask --no-saved` gives a link without trying the saved one, for example to sign in with another account. A login gets into nod only when the user ticks the box on the phone; never read a password out of the page or nod's files.
 
-Logins are kept, so look first whether the page is still logged in before asking the user again.
+Logins are kept: look whether the page is still signed in before you ask the user again.
 
 ## 5. When the site turns nod's browser away
 
-nod uses a browser of its own (Google's Chrome for Testing; nothing for the user to set up). Google's sign-in lets it in, but no site is promised: one may refuse a single step although its other pages open: "Access Denied", 403, an endless check, or a login that fails with the right password. If the computer could not get that browser, nod uses the installed Chrome, which more sites turn away (`nod install` tries again and prints which one it uses).
+nod uses a browser of its own (Google's Chrome for Testing). Google's sign-in lets it in, but no site is promised: one may refuse a single step although its other pages open: "Access Denied", 403, an endless check, or a login that fails with the right password. If the computer could not get that browser, nod uses the installed Chrome, which more sites turn away (`nod install` tries again and prints which one it uses).
 
 **First make sure it is a refusal.** A page that just does not move on is usually something else: the tab is behind another one, a notice or dark layer covers it, the click missed, or you dressed the browser up as a phone (section 4). Look with `nod shot`, bring the tab to the front, try again. An "Access Denied", a 403, or the same failure twice with the tab in front counts as a refusal, also when it reads like a passing fault ("Please try again"). So does a page that opens only on a phone: a nod link shows this computer's view of it, so go straight to 3.
 
@@ -107,7 +109,7 @@ An old note that a site refuses nod may be out of date: open the step once and l
 
 **A site that refused a step once gets no second link for that step.** Do not reload it over and over and do not try to disguise the browser. In this order:
 
-1. **Another browser tool you have** (the Claude app's built-in browser, Claude in Chrome). It may be let in where nod is not. Do everything you can there, typing in what you know included (section 0). If nod reaches a browser of the user (section 6), try the step there with its flag. A nod link cannot show any other browser: if a step only the user can do is left, have them do it in that window if they are at the computer, otherwise go on to 2 and 3.
+1. **Another browser tool you have** (the Claude app's built-in browser, Claude in Chrome). It may be let in where nod is not. Do everything you can there, typing in what you know included (section 0). If nod reaches a browser of the user (section 6), try the step there with its flag: a nod link works there too. No nod link can show any other browser: if a step only the user can do is left in one, have them do it in that window if they are at the computer, otherwise go on to 2 and 3.
 2. **Another way the site offers** that you can do: another login method, its other booking page.
 3. **An ordinary link to the page for the user's own phone browser**, with everything the address can hold already filled in (date, time, number of people), and the few taps left, in order. This is not a nod link: you will not see when they are done, so ask them to tell you, then check the result yourself (confirmation page or mail).
 4. **At the computer**: `nod at-computer <url>`, only if they are there. It opens a window of nod's own browser. Run it in the background: it returns when the user has closed the window, and until then nod refuses almost every other command. "fetch failed" after five minutes only means that the command gave up: the window is still open.
@@ -116,7 +118,7 @@ Tell the user in one line what refused and which way you took. Do not hand them 
 
 ## 6. The user's own browser (`--chrome`, `--aside`, `--ego`)
 
-A browser the user already uses can be handed over too, with the logins it already has. nod's own browser goes on working beside it.
+A browser the user already uses can be handed over too, with the logins it has. nod's own goes on working beside it.
 
 | Browser | Setup | Flag |
 |---|---|---|
@@ -133,14 +135,12 @@ A browser the user already uses can be handed over too, with the logins it alrea
 - A tab nod opened there closes when nod lets go of Aside (after hours without use, or when nod restarts); a tab you named stays, and can only be closed by the tool that opened it.
 
 **ego lite:**
-- It keeps logins per profile. nod uses the default one; if the user is not signed in there, add `--profile <name>` (a wrong name prints the list).
+- It keeps logins per profile. nod uses the default one; if the user is not signed in there, add `--profile <name>` to `nod open` or `nod ask --open` (a wrong name prints the list).
 - nod sees the tabs of agent tasks, not the user's own windows.
 
-"Cannot be reached": do what it prints; until then use nod's own browser.
-
 **Chrome:**
-- While you work in a tab, Chrome shows a bar that nod is debugging it. That is normal.
-- Setting it up (once; only when the user wants it, or agrees when you offer it because their logins are needed): `nod chrome` prints the steps (in Edge they are at `edge://extensions`) and says "connected" when it worked. They are done on the computer, in the Chrome profile whose logins are to be used: by you if you can control the screen and the user agreed, otherwise by the user. If they are away, use nod's own browser for now. Updates of nod reach the extension by themselves.
-- "The user's Chrome does not answer": Chrome is closed. Open it on this computer (macOS `open -g -a "Google Chrome"`), wait half a minute, try again.
+- Chrome shows a bar that nod is debugging the tab you work in. That is normal.
+- Setting it up (once; only when the user wants it, or agrees when you offer it because their logins are needed): `nod chrome` prints the steps (in Edge they are at `edge://extensions`) and says "connected" when it worked. They are done on the computer: by you if you can control the screen and the user agreed, otherwise by the user. If they are away, use nod's own browser for now. Updates of nod reach the extension by themselves.
+- "The user's Chrome does not answer": open it yourself (macOS `open -g -a "Google Chrome"`), wait half a minute, try again.
 
-What the phone page can and cannot do, what is trusted, how to remove nod: `${CLAUDE_PLUGIN_ROOT}/README.md`.
+What the phone page can do, what is trusted, how to remove nod: `${CLAUDE_PLUGIN_ROOT}/README.md`.

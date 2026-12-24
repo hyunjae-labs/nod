@@ -75,6 +75,6 @@ nod에는 작은 비밀번호 저장소가 들어 있어서 다른 비밀번호 
 
 ## 지우기
 
-`nod uninstall`은 프로그램을 지웁니다. `nod uninstall --purge`는 nod 전용 브라우저와 그 안의 로그인까지 지웁니다. 크롬이나 Edge에 넣은 확장은 확장 화면에서 직접 빼야 합니다.
+`nod uninstall`은 nod를 멈추고 다시 켜지지 않게 합니다. 파일과 로그인은 `~/.nod`에 남습니다. `nod uninstall --purge`는 그 폴더까지, 곧 nod 전용 브라우저와 그 안의 로그인까지 지웁니다. 크롬이나 Edge에 넣은 확장은 확장 화면에서 직접 빼야 합니다.
 
 명령 전체와 다른 에이전트에서 쓰는 법은 영어 README의 [For agents](README.md#for-agents)에 있습니다.

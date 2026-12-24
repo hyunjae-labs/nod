@@ -82,23 +82,24 @@ Prints a link, then waits. Send the link to the user right away (run the command
 | 2 | The link ended without the user finishing | Ask again if still needed |
 | 3 | Not ready; the reason and what to do are printed | Do that |
 | 4 | `--timeout` passed; the link is still open | `nod wait <id>` |
-| 5 | The user pressed "I can't do this" | Ask them what they saw |
+| 5 | The user pressed "I can't do this", or the link was taken back with `nod cancel <id>` | Ask them what they saw |
 | 6 | The step is not possible from a phone; the reason and other ways are printed | One of those ways |
 | 7 | The connection got a new address | Give the user the new link that is printed, then `nod wait <id>` |
+| 8 | The login window closed by itself | Look at the page that had opened it (the command is printed): it may be signed in |
 
-`--json` prints one JSON line instead: `{"status": "done" | "expired" | "not-ready" | "timeout" | "cancelled" | "failed" | "link-changed", …}`.
+`--json` prints JSON lines instead: `{"status": "waiting", "link": …}` with the link, then how it ended: `"done" | "expired" | "unknown" | "not-ready" | "timeout" | "cancelled" | "failed" | "link-changed" | "closed"`.
 
-Use the same browser yourself: `nod browser` prints its CDP address, e.g. for Playwright `chromium.connectOverCDP("http://127.0.0.1:<port>")`; find your tab among the pages by its address. Do not open another browser: it would not have the login. `--match <text>` or `--tab <id>` hands over a tab that is already open. A page given with `--open` is loaded again if the user opens the link more than 10 minutes later, so an expired login form is not what they see; a tab given with `--match` or `--tab` is left as it is. Leave the tab alone until the command returns. The address is refused while the user is working in the browser. If you stay connected with Playwright, add `page.on("dialog", () => {})` to the tab: without a listener Playwright answers the site's questions ("pay 50,000?") with "cancel" before the user sees them. Never ask the user to send a password or a code in the chat.
+Use the same browser yourself: `nod browser` prints its CDP address, for Playwright's `chromium.connectOverCDP`; find your tab among the pages by its address. Do not open another browser: it would not have the login. `--match <text>` or `--tab <id>` hands over a tab that is already open. A page given with `--open` is loaded again if the user opens the link more than 10 minutes later, so an expired login form is not what they see; a tab given with `--match` or `--tab` is left as it is. Leave the tab alone until the command returns. The address is refused while the user is working in the browser. If you stay connected with Playwright, add `page.on("dialog", () => {})` to the tab: without a listener Playwright answers the site's questions ("pay 50,000?") with "cancel" before the user sees them. Never ask the user to send a password or a code in the chat.
 
 For a step that only works at the computer: `nod at-computer <url>` opens the page in the same browser on the computer's screen, waits until the user closes it, and keeps the logins made there.
 
 Without a browser tool: `nod read` prints a page's text, `nod shot <file.jpg>` takes a picture, `nod run "<javascript>"` runs in the page; with several tabs add `--match`; `nod close` closes the tab.
 
-**In Aside or ego lite.** Nothing to set up: `--aside` or `--ego` on `ask`, `open`, `read`, `shot`, `run` and `close` works in that browser, with the logins it already has (`--profile <name>` picks another profile of ego lite). nod uses the command-line tool each of them brings along. It sees only tabs it opened itself and tabs the agent named; what is typed on the phone goes to the page over a local address with a random key and never becomes part of a script or of what the tool keeps. Aside answers a site's yes/no window with yes by itself; the phone then shows what was asked.
+**In Aside or ego lite.** Nothing to set up: `--aside` or `--ego` on `ask`, `open`, `read`, `shot`, `run` and `close` works in that browser, with the logins it already has (`--profile <name>` on `open` and `ask --open` picks another profile of ego lite). nod uses the command-line tool each of them brings along. It sees only tabs it opened itself and tabs the agent named; what is typed on the phone goes to the page over a local address with a random key and never becomes part of a script or of what the tool keeps. Aside answers a site's yes/no window with yes by itself; the phone then shows what was asked.
 
 **In your own Chrome.** `nod chrome` prints how to add the nod extension to the Chrome you use every day (once, on the computer: `chrome://extensions`, Developer mode, Load unpacked). Microsoft Edge works the same way, at `edge://extensions`. After that `--chrome` on `ask`, `open`, `read`, `shot`, `run`, `close` and `browser` works there, with the logins it already has. nod can see and use only tabs it opened itself and tabs the agent named with `--match`; it cannot list your other tabs or read the browser's cookies. If the extension is in several Chrome profiles, the first one that connects is used. To take it out, remove it at `chrome://extensions`.
 
-Other commands: `nod saved`, `forget <site|--all>`, `nod status`, `cancel <id>`, `open <url>`, `update`, `uninstall` (`--purge` also deletes the browser profile with its logins).
+Other commands: `nod saved`, `forget <site|--all>`, `nod status`, `cancel <id>`, `open <url>`, `update`, `uninstall` (stops nod and keeps `~/.nod`; `--purge` deletes that folder too, with the browser profile and its logins).
 
 ## What is trusted
 

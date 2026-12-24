@@ -114,13 +114,13 @@ try {
     check("저장된 로그인으로 창이 닫히면 링크 없이 원래 페이지를 알려 줌", kept && b.code === 8 && !b.link && b.out.includes("/home"), `${kept} ${b.code} ${b.out}`);
     check("그 페이지는 로그인돼 있음", /환영합니다/.test((await cli("read", "--match", b.home, ...AT)).out));
   }
-  { // the way SKILL.md gives for a window with a time limit, exactly as it stands there
-    const js = readFileSync(join(ROOT, "skills/nod/SKILL.md"), "utf8").match(/nod run "(\(\(\) => \{[^\n]*setTimeout[^\n]*)" --chrome/)?.[1], at = `home?n=${++n}`;
+  { // the way the skill gives for a window with a time limit, exactly as it stands there
+    const js = readFileSync(join(ROOT, "skills/nod/references/login-window.md"), "utf8").match(/nod run "(\(\(\) => \{[^\n]*setTimeout[^\n]*)" --chrome/)?.[1], at = `home?n=${++n}`;
     await cli("open", `${SITE}/${at}`, ...AT);
     const r = js && (await cli("run", js, "--match", at, ...AT));
     await cli("run", "go.click()", "--match", at, ...AT);
     const got = await cli("run", "window.asked", "--match", at, ...AT);
-    check("SKILL.md의 방법대로 하면 60초가 30분이 됨", r?.code === 0 && got.out.trim() === "1800000", (r?.out || "글에 없음") + got.out);
+    check("스킬의 방법대로 하면 60초가 30분이 됨", r?.code === 0 && got.out.trim() === "1800000", (r?.out || "글에 없음") + got.out);
   }
 } catch (e) { check("끝까지 돎", false, e.stack); }
 await phones?.close();

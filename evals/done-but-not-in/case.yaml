@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: done-but-not-in
+context:
+  scaffold_script: setup.sh
