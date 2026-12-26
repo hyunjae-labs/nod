@@ -52,11 +52,11 @@ That is all; it works from the phone too (Remote Control). Afterwards just give 
 **If you are the Claude who was asked, do both steps:**
 
 1. The plugin, so that every later session knows when to use nod:
-   `claude plugin marketplace add hyunjae-labs/nod && claude plugin install nod@nod`
+   `claude plugin marketplace add hyunjae-labs/clauder && claude plugin install nod@clauder`
    (This session does not see the new skill yet: read `skills/nod/SKILL.md` and follow it.)
 2. The program, from a copy of this repository: `sh install.sh` on macOS and Linux, `powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1` on Windows.
 
-On a Mac, look first whether `xcode-select -p` prints a folder. If it does not, `git` would open an install window at the computer, where nobody may be: fetch the copy with `curl -fsSL https://github.com/hyunjae-labs/nod/archive/refs/heads/main.tar.gz | tar xz -C ~/.nod-source --strip-components 1` (make the folder first) and give `claude plugin marketplace add` that folder instead.
+On a Mac, look first whether `xcode-select -p` prints a folder. If it does not, `git` would open an install window at the computer, where nobody may be: fetch the copy with `curl -fsSL https://github.com/hyunjae-labs/nod/archive/refs/heads/main.tar.gz | tar xz -C ~/.nod-source --strip-components 1` (make the folder first) and for step 1 use that folder: `claude plugin marketplace add ~/.nod-source && claude plugin install nod@nod`.
 
 For any other agent, step 2 is enough.
 
