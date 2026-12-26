@@ -77,12 +77,15 @@ const DO = {
     if (method !== "Nod.fieldInFrame") return page.cdp(method, params || {});
     // A frame of another site cannot be asked what was tapped in it. Does it have a text box at all?
     const url = (await space.cdp("Target.getTargets")).targetInfos.find((t) => t.targetId === params.frameId)?.url;
-    let depth = -1;
-    for (const line of (await page.snapshot()).split("\n")) {
+    // ego writes a long address in short: "https://pay.example/window?…".
+    const same = (line) => { const [head, cut] = (/\burl=([^\s\]]*)/.exec(line)?.[1] || "").split("…"); return !!head && (cut === undefined ? url === head : url.startsWith(head)); };
+    let depth = -1, found = false;
+    for (const line of url ? (await page.snapshot()).split("\n") : []) {
       const d = line.search(/\S/);
-      if (depth < 0) { if (/^\s*iframe /.test(line) && url && line.includes("url=" + url)) depth = d; } else if (d <= depth) depth = -1; else if (/^\s*(textbox|searchbox|spinbutton|combobox)\b/.test(line)) return { field: true };
+      if (depth >= 0 && d <= depth) depth = -1;
+      if (depth < 0) { if (/^\s*iframe /.test(line) && same(line)) { depth = d; found = true; } } else if (/^\s*(textbox|searchbox|spinbutton|combobox)\b/.test(line)) return { field: true };
     }
-    return { field: false };
+    return found ? { field: false } : { unsure: true };
   },
 };
 process.on("uncaughtException", () => {});

@@ -30,7 +30,7 @@ const site = createServer((q, r) => {
   if (u.pathname === "/code") return html("인증번호", `<form action=/all><label for=c>인증번호</label><input id=c name=v autocomplete=one-time-code inputmode=numeric ${at(110)}><button ${at(160)}>확인</button></form>`);
   if (u.pathname === "/all") { got.code = v; got.member = member; return html("여러 가지", `<input type=file id=f ${at(60)} onchange="fetch('/file?v='+encodeURIComponent([...this.files].map((x)=>x.name+x.size+x.type).join()))">
     <button ${at(110)} onclick="window.open('/popup')">새 창 로그인</button><button ${at(160)} onclick="fetch('/ask?v='+confirm('보낼까요?'))">물어보기</button>
-    <iframe src="http://localhost:${site.address().port}/frame" ${at(210, "border:0")}></iframe><input id=t autocomplete=off ${at(260)}><button ${at(310)} onclick="location.href='/done?v='+encodeURIComponent(t.value)">다음</button><button ${at(310, "left:240px;width:100px")} onclick="location.href='/more'">안내 보기</button><script>onmessage=(e)=>{document.title=e.data}</script>`); }
+    <iframe src="http://localhost:${site.address().port}/frame?order=${"a1b2c3".repeat(50)}" ${at(210, "border:0")}></iframe><input id=t autocomplete=off ${at(260)}><button ${at(310)} onclick="location.href='/done?v='+encodeURIComponent(t.value)">다음</button><button ${at(310, "left:240px;width:100px")} onclick="location.href='/more'">안내 보기</button><script>onmessage=(e)=>{document.title=e.data}</script>`); }
   if (u.pathname === "/frame") { r.setHeader("content-type", "text/html; charset=utf-8"); return r.end(`<body style="margin:0"><input id=card autocomplete=off style="position:absolute;left:0;top:0;width:180px;height:30px" oninput="fetch('/card?v='+encodeURIComponent(this.value))">`); }
   if (u.pathname === "/popup") return html("로그인 창", `<form action=/login method=post><label for=i>아이디</label><input id=i name=i autocomplete=username><label for=p>비밀번호</label><input type=password id=p name=p><button>로그인</button></form>`);
   if (u.pathname === "/login") { let b = ""; q.on("data", (d) => (b += d)); return q.on("end", () => { got.login = decodeURIComponent(b); html("됐어요", "<script>opener&&opener.postMessage('로그인됨','*');setTimeout(()=>close(),500)</script>"); }); }
@@ -107,6 +107,7 @@ try {
   await tap(60, 225);
   check("다른 사이트가 끼워 넣은 칸에서도 키보드가 열림", await typing());
   await phone.keyboard.type("4242");
+  check("주소가 긴 결제창에서도 키보드가 안 닫힘", (await sleep(1500), await phone.evaluate(() => document.activeElement?.id === "typer")));
   check("그 칸에 글자가 들어감", await until(() => got.card === "4242"), got.card);
   await tap(100, 128);
   check("새 창으로 뜬 로그인을 따라감", await phone.waitForFunction(() => document.querySelectorAll("#s-card:not([hidden]) #card-fields input").length === 2, null, { timeout: 12000 }).then(() => true, () => false));

@@ -17,7 +17,7 @@ import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS, LOGIN_JS, AIM_JS, ROOM_JS } from "./page.mjs";
 
-export const VERSION = "2.8.0";
+export const VERSION = "2.8.1";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -853,7 +853,7 @@ async function handle(s, m) {
       places(s).catch(() => {});
       // A button that leads on: until the next page is there nothing answers, and the person may say something meanwhile.
       if (h.info.sends) return void h.t.eval(FOCUSED_JS, 3000, h.frameId).catch(() => ({ field: false })).then((f) => push(s, { t: "focus", i: m.i, ...f })).catch(() => {});
-      if (h.info.kind === "frame" && s.at === "ego") return push(s, { t: "focus", i: m.i, ...(await h.t.send("Nod.fieldInFrame", { frameId: await h.t.frameOf(h.frameId) }, 3000).catch(() => ({ field: false }))) });
+      if (h.info.kind === "frame" && s.at === "ego") return push(s, { t: "focus", i: m.i, ...(await h.t.send("Nod.fieldInFrame", { frameId: await h.t.frameOf(h.frameId) }, 3000).catch(() => ({ unsure: true }))) });
       const f = await h.t.eval(FOCUSED_JS, 3000, h.frameId).catch(() => ({ field: false }));
       s.cell = f.cell;
       return push(s, { t: "focus", i: m.i, ...f });

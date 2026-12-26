@@ -224,6 +224,19 @@ await kind("두 손가락 확대 후 누르기", "/tiles", async ({ p, site, liv
   const [x, y] = await spot("#t0"); await p.touchscreen.tap(x, y);
   await need("확대한 곳에서 누른 칸이 다름", async () => (await site.evaluate(() => [...document.querySelectorAll(".on")].map((e) => e.id).join())) === "t0"); return `${k.toFixed(1)}배`;
 });
+// Real touches, so that the browser may take them for itself: a wide page is a narrow strip, and fingers land beside it.
+await kind("두 손가락이 그림 밖이나 단추 위에 있어도 확대되고, 단추는 안 눌림", "/tiles", async ({ p, live }) => {
+  await live(); await sleep(300); const c = await p.context().newCDPSession(p), touch = (type, l) => c.send("Input.dispatchTouchEvent", { type, touchPoints: l.map(([x, y], id) => ({ x, y, id })) });
+  const go = async (a, b, da, db) => { await touch("touchStart", [a]); await touch("touchStart", [a, b]); for (let n = 1; n <= 10; n++) { await touch("touchMove", [[a[0], a[1] + (da * n) / 10], [b[0], b[1] + (db * n) / 10]]); await sleep(16); } await touch("touchEnd", []); await sleep(500); };
+  const mid = (s) => p.locator(s).boundingBox().then((b) => [b.x + b.width / 2, b.y + b.height / 2]), site = await mid("#s-screen .site"), done = await mid("#screen-done"), box = await p.locator("#shot").boundingBox(), out = [];
+  for (const [name, a, b] of [["빈 자리", [195, box.y + 6], [195, box.y + 90]], ["주소 줄과 그림", site, [195, box.y + box.height / 2]], ["그림과 단추", [done[0], box.y + box.height / 2], done]]) {
+    const from = await seen(p); await go(a, b, -Math.min(40, a[1] - 5), 60); const big = await seen(p);
+    if (big.k < from.k * 1.2) throw new Error(`${name}: 확대가 안 됨 ${from.k} → ${big.k}`);
+    if (!(await p.isVisible("#s-screen")) || (await p.evaluate(() => visualViewport.scale)) !== 1) throw new Error(name + ": 단추가 눌렸거나 페이지가 커짐");
+    await go([195, box.y + 5], [195, box.y + box.height + 60], 200, -200); const small = await seen(p); if (small.k > 1.02) throw new Error(`${name}: 축소가 안 됨 ${small.k}`); out.push(big.k.toFixed(1));
+  }
+  return out.join(" · ") + "배";
+});
 await kind("할 일이 있는 곳이 크게 나오고, 두 손가락으로 전체를 보고, 확대하면 옮기고, 끝에 닿으면 페이지가 넘어감", "/gesture", async ({ p, site, live, spot }) => {
   await live(); await sleep(300); const first = await seen(p); if (first.k < 1.5) throw new Error("처음에 크게 안 보임 " + JSON.stringify(first));
   await pinchBy(p, 180, 200, true); await sleep(200); const whole = await seen(p);

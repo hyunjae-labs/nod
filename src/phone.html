@@ -48,6 +48,9 @@ h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margi
 #card-told{margin-top:-8px}
 .hint[hidden]{display:none!important}.hint{display:flex;gap:8px;align-items:flex-start;background:var(--hint);border:1px solid var(--hint-line);border-radius:12px;padding:10px 12px;font-size:.9375rem}
 .shot{margin:0 -12px;border-radius:16px;overflow:hidden;background:var(--field);box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
+/* Two fingers anywhere on this screen enlarge the picture, never this page. */
+html:has(#s-screen:not([hidden])){touch-action:pan-y}html.fixed:has(#s-screen:not([hidden])){touch-action:none}
+.shot{touch-action:none}
 .shot canvas{position:absolute;left:0;top:0;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
 #s-screen{gap:12px}
 body.kb #s-screen .hint,body.kb #s-screen .keep,body.kb .two,body.kb .bar,body.kb #screen-card,body.kb #s-screen .site small{display:none}
@@ -510,7 +513,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   // The free space for the picture: the visible screen (it shrinks when the keyboard opens) less what is around it.
   const vv = window.visualViewport;
   function room() {
-    const h = vv ? vv.height : innerHeight;
+    const h = vv ? vv.height * vv.scale : innerHeight; // also when the browser itself has enlarged this page
     const kb = document.activeElement === typer && screen.height - h > 260 && innerWidth < innerHeight;
     document.body.classList.toggle("kb", kb);
     let used = kb ? 78 : 230;
@@ -533,6 +536,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     topWas = top;
     paint(kb);
     if (kb) scrollTo(0, 0);
+    const root = document.documentElement;
+    root.classList.toggle("fixed", !$("s-screen").hidden && root.scrollHeight <= innerHeight + 1);
   }
   (vv || window).addEventListener("resize", fit);
   // Shown before the next one is asked for. Drawn only when it is ready: Safari shows an empty picture for a moment
@@ -551,10 +556,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   }
 
   // Fingers on the picture. One finger still: a tap. One finger moving: drag or scroll (the computer decides by what
-  // is under it). Holding: press and hold. Two fingers: zoom, here on the phone only. Enlarged, one finger moves the
-  // picture, and scrolls the page once the picture's edge is reached.
+  // is under it). Holding: press and hold. Two fingers: zoom, here on the phone only, wherever on the screen they are: a
+  // computer's wide picture is a narrow strip on a phone. Enlarged, one finger moves the picture, and scrolls the page
+  // once the picture's edge is reached.
   const img = $("shot-img"), fingers = new Map();
-  let start = null, holdT = null, lastMove = 0, zoom = { k: 1, x: 0, y: 0 }, pinch = null, base = 0, wide = 0, high = 0, spot = null, pageNo = 0;
+  let start = null, holdT = null, lastMove = 0, zoom = { k: 1, x: 0, y: 0 }, pinch = null, pinched = 0, base = 0, wide = 0, high = 0, spot = null, pageNo = 0;
   const at = (e) => { const r = img.getBoundingClientRect(); return { x: (e.clientX - r.left) / r.width, y: (e.clientY - r.top) / r.height }; };
   // The whole picture fits the box at k = 1. When the box changes (the keyboard opens), what was enlarged stays as big
   // as it was, and the spot tapped last stays in sight.
@@ -605,27 +611,29 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   const two = () => { const [a, b] = [...fingers.values()], r = $("shot").getBoundingClientRect(); return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top }; };
   img.addEventListener("dragstart", (e) => e.preventDefault());
   img.addEventListener("contextmenu", (e) => e.preventDefault());
-  img.addEventListener("pointerdown", (e) => {
+  document.addEventListener("pointerdown", (e) => {
+    if ($("s-screen").hidden || (e.target !== img && e.pointerType === "mouse")) return;
+    if (e.isPrimary) { fingers.clear(); pinch = null; } // the first finger: one whose end was never told is not there any more
     fingers.set(e.pointerId, e);
-    try { img.setPointerCapture(e.pointerId); } catch {}
+    if (e.target === img) try { img.setPointerCapture(e.pointerId); } catch {}
     clearTimeout(holdT);
     if (fingers.size === 2) { if (start) send({ op: "up" }); start = null; pinch = { ...two(), z: { ...zoom } }; return; }
-    if (fingers.size > 2) return;
+    if (fingers.size > 2 || e.target !== img) return;
     start = { cx: e.clientX, cy: e.clientY, moved: false, held: false, t: Date.now(), z: { ...zoom } };
     send({ op: "down", ...at(e) });
     const mine = start;
     holdT = setTimeout(() => { if (start === mine && !mine.moved) { mine.held = true; send({ op: "hold" }); } }, 550);
   });
-  img.addEventListener("pointermove", (e) => {
+  document.addEventListener("pointermove", (e) => {
     if (!fingers.has(e.pointerId)) return;
     fingers.set(e.pointerId, e);
     if (pinch && fingers.size === 2) {
       const n = two(), k = Math.min(Math.max(4, 2 / base), Math.max(1, pinch.z.k * n.d / pinch.d));
-      byHand = true;
+      byHand = true; pinched = Date.now();
       zoom = { k, x: n.x - (pinch.x - pinch.z.x) * k / pinch.z.k, y: n.y - (pinch.y - pinch.z.y) * k / pinch.z.k };
       return paint();
     }
-    if (!start) return;
+    if (!start || e.target !== img) return;
     if (!start.moved && Math.hypot(e.clientX - start.cx, e.clientY - start.cy) < 8) return;
     start.moved = true;
     clearTimeout(holdT);
@@ -637,7 +645,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     send({ op: "move", ...at(e) });
   });
   const lift = (e) => {
-    fingers.delete(e.pointerId);
+    if (!fingers.delete(e.pointerId)) return;
     clearTimeout(holdT);
     if (!fingers.size) pinch = null;
     const st = start; start = null;
@@ -648,8 +656,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   // hidden: where a tap gave the cursor to a box that is not to be seen there (dots drawn over it, or one that may be
   // typed in only once it has been touched). The next tap there opens the keyboard.
   let tapAt = null, places = [], hidden = null;
-  img.addEventListener("pointerup", lift);
-  img.addEventListener("pointercancel", lift);
+  document.addEventListener("pointerup", lift);
+  document.addEventListener("pointercancel", lift);
+  // A finger of the two that stood on a button does not press it, and Safari does not enlarge this page.
+  document.addEventListener("click", (e) => { if (e.target !== img && Date.now() - pinched < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
+  for (const t of ["gesturestart", "gesturechange"]) document.addEventListener(t, (e) => { if (!$("s-screen").hidden) e.preventDefault(); }, { passive: false });
   img.addEventListener("click", () => {
     if (!tapAt) return;
     // Phones open the keyboard only from inside the tap itself: so only when there is a field at that spot. Tapping
@@ -774,6 +785,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (m.t === "pick" || m.t === "file") return pick(m);
     if (m.t === "sent") return;
     if (m.t === "focus") { if (!live || (m.i && m.i !== taps)) return; // the answer to an earlier tap must not close the keyboard of this one
+      if (m.unsure) return; // nobody could look: the keyboard stays as it is
       if (!m.field) { hidden = null; typer.blur(); } else if (document.activeElement !== typer) { hidden = spot && { ...spot, numeric: m.numeric }; hint("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); } else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
     if (m.t === "busy") { if (live && m.text) { $("screen-alert").textContent = T(m.text); $("screen-alert").classList.add("calm"); $("screen-alert").hidden = false; } return; }
     if (m.t === "ask") {

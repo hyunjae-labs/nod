@@ -4,6 +4,13 @@
 
 What changes for people who use nod, from 2.7.10 on. For earlier versions see the [commits](https://github.com/hyunjae-labs/nod/commits/main).
 
+## [2.8.1] - 2026-12-26
+
+**In ego lite the phone's keyboard no longer closes in payment windows, and two fingers enlarge the picture wherever they are on the screen.**
+
+- In a payment window with a long address, such as one from Toss Payments, the keyboard closed about a quarter of a second after each tap, so nothing could be typed. ego lite gives such an address in short, and nod took it for another window. If nod cannot tell what was tapped, the keyboard now stays as it is.
+- Two fingers only worked when both were on the picture. A computer's wide page is a narrow strip on a phone, so one finger often landed beside it and nothing happened. Now they work anywhere on the screen, also above a button, and the browser no longer enlarges nod's page instead.
+
 ## [2.8.0] - 2026-12-24
 
 **Codes, checks and payments are now done on the site's own page, enlarged where the work is. Only the login keeps nod's own boxes.**
