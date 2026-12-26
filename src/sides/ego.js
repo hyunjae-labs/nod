@@ -37,15 +37,45 @@ const pageOf = async (id) => { if (!mine.has(id) || !pages.has(id)) throw new Er
 // Should ego connect to a tab anew all the same, what was set up in it is set up again. What a request did meanwhile was
 // not heard, so nod must not go on waiting for its end.
 const SETUP = /^(Page\.(enable|setInterceptFileChooserDialog|startScreencast)|Network\.enable)$/;
-const again = async (id, p, now) => { if (p.session && p.session !== now) { pass(id, "Network.reset", {}); for (const [m, q] of p.setup || []) await p.page.cdp(m, q).catch(() => {}); } p.session = now; };
+const again = async (id, p, now) => { if (p.session && p.session !== now) { pass(id, "Network.reset", {}); for (const [k, f] of frames) if (f.tab === id) drop(k); for (const [m, q] of p.setup || []) await p.page.cdp(m, q).catch(() => {}); } p.session = now; };
+// A frame of another site is a program of its own. ego passes no orders on to it, but the tab does, as messages: the
+// answers come among the tab's events. Only frames that stand in a tab of nod's.
+const frames = new Map(); // frame id -> { tab, session }
+const asked = new Map(); // session + number -> who waits for the answer
+let count = 0;
+const drop = (id) => { if (!frames.delete(id)) return; if (!over) say({ gone: id }); };
+const toFrame = (f, method, params, ms = 5000) => new Promise((ok, no) => {
+  const id = ++count, k = f.session + id, end = () => { clearTimeout(late); asked.delete(k); }, late = setTimeout(() => { end(); no(new Error("TIMEOUT " + method)); }, ms);
+  asked.set(k, (m) => { end(); m.error ? no(new Error(m.error.message)) : ok(m.result); });
+  pages.get(f.tab)?.page.cdp("Target.sendMessageToTarget", { sessionId: f.session, message: JSON.stringify({ id, method, params }) }).catch((e) => { end(); no(e); });
+});
+const owns = async (send, frameId) => { try { await send("DOM.enable", {}); await send("DOM.getFrameOwner", { frameId }); return true; } catch { return false; } };
+const coming = new Map(); // frame id -> on its way: orders for it may come before it is there
+const enter = (id) => { if (!coming.has(id)) coming.set(id, reach(id).finally(() => coming.delete(id))); return coming.get(id); };
+const reach = async (id) => {
+  if (frames.has(id)) return;
+  let tab;
+  for (const t of on) if (pages.has(t) && (await owns((m, q) => pages.get(t).page.cdp(m, q), id))) { tab = t; break; }
+  // One frame in another.
+  if (!tab) for (const f of [...frames.values()]) if (await owns((m, q) => toFrame(f, m, q, 1000), id)) { tab = f.tab; break; }
+  if (!tab) throw new Error("NO_TAB");
+  const { sessionId } = await pages.get(tab).page.cdp("Target.attachToTarget", { targetId: id, flatten: false });
+  frames.set(id, { tab, session: sessionId });
+};
+const fromFrame = (x) => {
+  const { sessionId, message } = x.params;
+  if (x.method === "Target.receivedMessageFromTarget") { const m = JSON.parse(message); if (m.id) asked.get(sessionId + m.id)?.(m); }
+  if (x.method === "Target.detachedFromTarget") for (const [id, f] of frames) if (f.session === sessionId) drop(id);
+};
 const listen = async (id) => {
   if (on.has(id)) return;
   on.add(id);
   const p = pages.get(id), { page } = p;
   for (let bad = 0; on.has(id) && !over; ) {
-    try { const e = await page.events(); bad = 0; for (const x of Array.isArray(e) ? e : e?.events || []) { if (x.sessionId) await again(id, p, x.sessionId); if (EVENTS.includes(x.method)) pass(id, x.method, x.params); } await nap(30); }
+    try { const e = await page.events(); bad = 0; for (const x of Array.isArray(e) ? e : e?.events || []) { if (x.sessionId) await again(id, p, x.sessionId); fromFrame(x); if (EVENTS.includes(x.method)) pass(id, x.method, x.params); } await nap(30); }
     catch { if (++bad > 5) break; await nap(200); }
   }
+  for (const [k, f] of frames) if (f.tab === id) drop(k);
   if (on.delete(id) && !over) say({ gone: id });
 };
 const DO = {
@@ -65,17 +95,25 @@ const DO = {
     for (const id of pages.keys()) if (!mine.has(id)) pages.delete(id);
     return l;
   },
-  async attach({ target }) { await pageOf(target); listen(target); },
-  async detach({ target }) { on.delete(target); },
+  async attach({ target }) { if (!pages.has(target)) return enter(target); await pageOf(target); listen(target); },
+  async detach({ target }) {
+    await coming.get(target)?.catch(() => {});
+    const f = frames.get(target);
+    if (!f) return void on.delete(target);
+    frames.delete(target);
+    await pages.get(f.tab)?.page.cdp("Target.detachFromTarget", { sessionId: f.session }).catch(() => {});
+  },
   async close({ target }) { on.delete(target); await (await pageOf(target)).page.close(); pages.delete(target); mine.delete(target); },
   async activate({ target }) { await (await pageOf(target)).page.cdp("Page.bringToFront"); },
   async cmd({ target, method, params }) {
+    await coming.get(target);
+    if (frames.has(target)) return toFrame(frames.get(target), method, params || {});
     const p = await pageOf(target), { page, space } = p;
     p.setup ||= new Map();
     if (SETUP.test(method)) p.setup.set(method, params || {});
     if (method === "Page.stopScreencast") p.setup.delete("Page.startScreencast");
     if (method !== "Nod.fieldInFrame") return page.cdp(method, params || {});
-    // A frame of another site cannot be asked what was tapped in it. Does it have a text box at all?
+    // A frame that could not be reached: does it have a text box at all?
     const url = (await space.cdp("Target.getTargets")).targetInfos.find((t) => t.targetId === params.frameId)?.url;
     // ego writes a long address in short: "https://pay.example/window?…".
     const same = (line) => { const [head, cut] = (/\burl=([^\s\]]*)/.exec(line)?.[1] || "").split("…"); return !!head && (cut === undefined ? url === head : url.startsWith(head)); };

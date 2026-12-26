@@ -9,7 +9,12 @@ What changes for people who use nod, from 2.7.10 on. For earlier versions see th
 **In ego lite the phone's keyboard no longer closes in payment windows, and two fingers enlarge the picture wherever they are on the screen.**
 
 - In a payment window with a long address, such as one from Toss Payments, the keyboard closed about a quarter of a second after each tap, so nothing could be typed. ego lite gives such an address in short, and nod took it for another window. If nod cannot tell what was tapped, the keyboard now stays as it is.
+- In ego lite, too, nod now sees into a payment window of another site: its boxes are enlarged from the start, a box for a number brings up the number keyboard, and lists open as the phone's own.
 - Two fingers only worked when both were on the picture. A computer's wide page is a narrow strip on a phone, so one finger often landed beside it and nothing happened. Now they work anywhere on the screen, also above a button, and the browser no longer enlarges nod's page instead.
+
+### How to update
+
+In a terminal, run `claude plugin marketplace update` and then `claude plugin update nod@nod`. The next time Claude uses nod in a new session, it brings the program up to date.
 
 ## [2.8.0] - 2026-12-24
 

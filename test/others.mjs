@@ -32,6 +32,9 @@ const site = createServer((q, r) => {
     <button ${at(110)} onclick="window.open('/popup')">새 창 로그인</button><button ${at(160)} onclick="fetch('/ask?v='+confirm('보낼까요?'))">물어보기</button>
     <iframe src="http://localhost:${site.address().port}/frame?order=${"a1b2c3".repeat(50)}" ${at(210, "border:0")}></iframe><input id=t autocomplete=off ${at(260)}><button ${at(310)} onclick="location.href='/done?v='+encodeURIComponent(t.value)">다음</button><button ${at(310, "left:240px;width:100px")} onclick="location.href='/more'">안내 보기</button><script>onmessage=(e)=>{document.title=e.data}</script>`); }
   if (u.pathname === "/frame") { r.setHeader("content-type", "text/html; charset=utf-8"); return r.end(`<body style="margin:0"><input id=card autocomplete=off style="position:absolute;left:0;top:0;width:180px;height:30px" oninput="fetch('/card?v='+encodeURIComponent(this.value))">`); }
+  // A payment window of another site over the whole page, as the big payment services do it.
+  if (u.pathname === "/pay") return html("주문서", `<iframe title="전자결제" src="http://localhost:${site.address().port}/window?order=${"a1b2c3".repeat(50)}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`);
+  if (u.pathname === "/window") { r.setHeader("content-type", "text/html; charset=utf-8"); return r.end(`<body style="margin:0;background:#0008"><div style="width:440px;height:560px;margin:40px auto;background:#fff;font:16px sans-serif"><div style="padding:180px 24px 0"><h2>휴대폰 번호를 입력해 주세요</h2><label for=no>휴대폰번호</label><input id=no type=tel autocomplete=off style="position:absolute;top:300px;margin-left:-84px;width:380px;height:50px" oninput="fetch('/card?v='+encodeURIComponent(this.value))"></div></div>`); }
   if (u.pathname === "/popup") return html("로그인 창", `<form action=/login method=post><label for=i>아이디</label><input id=i name=i autocomplete=username><label for=p>비밀번호</label><input type=password id=p name=p><button>로그인</button></form>`);
   if (u.pathname === "/login") { let b = ""; q.on("data", (d) => (b += d)); return q.on("end", () => { got.login = decodeURIComponent(b); html("됐어요", "<script>opener&&opener.postMessage('로그인됨','*');setTimeout(()=>close(),500)</script>"); }); }
   if (/^\/(file|ask|card)$/.test(u.pathname)) { got[u.pathname.slice(1)] = v; return r.end(); }
@@ -148,6 +151,16 @@ try {
   await cli("close", IN, "--match", "/home"); await cli("close", IN, "--match", "/home");
   const gone = await cli("close", IN, "--tab", opened.out.split(" ")[0]), left = await cli("read", IN, "--tab", opened.out.split(" ")[0]);
   check("연 탭을 닫음", gone.code === 0 && left.code === 3, gone.out + left.out);
+  const pay = await cli("ask", "--open", SITE + "/pay", IN, "--no-wait"), page3 = await phones.contexts()[0].newPage();
+  await page3.goto(pay.out.match(/http\S+#k=\S+/)[0]);
+  const big = () => page3.evaluate(() => { const i = document.getElementById("shot-img").getBoundingClientRect(), b = document.getElementById("shot").getBoundingClientRect(); return i.width / b.width; });
+  check("결제창의 입력칸이 처음부터 크게 보임", await until(async () => (await big()) > 1.8), await big());
+  await sleep(500);
+  const mid = await page3.locator("#shot-img").boundingBox(), size = got.size.split("x").map(Number); // the box stands in the middle, 300 to 350 px down
+  await page3.touchscreen.tap(mid.x + mid.width / 2, mid.y + (mid.height * 325) / size[1]); await sleep(1500);
+  check("그 칸을 누르면 숫자 자판이 뜨고 안 닫힘", (await page3.evaluate(() => [document.activeElement?.id, document.activeElement?.inputMode].join())) === "typer,numeric", await page3.evaluate(() => document.activeElement?.id + document.activeElement?.inputMode));
+  got.card = ""; await page3.keyboard.type("0101234"); check("번호가 들어감", await until(() => got.card === "0101234"), got.card);
+  await cli("cancel", pay.out.match(/nod wait (\S+)/)[1]); await cli("close", IN, "--match", "/pay");
   daemon.kill(); await sleep(1200); daemon = start();
   await until(async () => (await cli("status")).code === 0, 20000);
   const back = await cli("read", IN, "--match", "/done");
