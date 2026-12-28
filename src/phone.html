@@ -19,14 +19,11 @@ body{word-break:keep-all;overflow-wrap:break-word;background:var(--bg);color:var
 .site small{color:var(--sub);font-size:.8125rem;display:block;overflow-wrap:anywhere}
 h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margin-top:12px}
 .lead{color:var(--sub);font-size:1rem}
-.fields{display:flex;flex-direction:column;gap:16px}
-.field label{display:block;font-size:.875rem;color:var(--sub);margin-bottom:8px}
 .box{display:flex;align-items:center;gap:8px;background:var(--field);border-radius:14px;border:2px solid transparent;min-height:58px;padding:0 6px 0 16px}
 .box:focus-within{border-color:var(--blue);background:var(--bg)}
 .box input{flex:1;width:100%;border:0;background:none;color:var(--ink);font:inherit;font-size:1.125rem;min-height:54px;outline:none;padding:0}
 .box input:focus-visible{outline:none}
 .box input::placeholder{color:#adb5bd}
-.box button{border:0;background:none;color:var(--blue);font:inherit;font-size:.9375rem;font-weight:600;min-height:44px;padding:0 10px;flex:none}
 .grow{flex:1 1 auto;min-height:8px}
 .cta{display:block;width:100%;min-height:58px;border:0;border-radius:16px;background:var(--blue);color:#fff;font:inherit;font-size:1.125rem;font-weight:700;letter-spacing:-.2px;padding:12px}
 .cta:disabled{opacity:.5}
@@ -45,7 +42,6 @@ h1{font-size:1.625rem;line-height:1.3;letter-spacing:-.6px;font-weight:700;margi
 .alert{background:#fdecee;color:#c0213a;border-radius:12px;padding:10px 12px;font-size:.9375rem;overflow-wrap:anywhere}
 @media (prefers-color-scheme:dark){.alert{background:#3a1d22;color:#ff8a99}}
 .alert.calm{background:var(--soft);color:var(--sub)}
-#card-told{margin-top:-8px}
 .hint[hidden]{display:none!important}.hint{display:flex;gap:8px;align-items:flex-start;background:var(--hint);border:1px solid var(--hint-line);border-radius:12px;padding:10px 12px;font-size:.9375rem}
 .shot{margin:0 -12px;border-radius:16px;overflow:hidden;background:var(--field);box-shadow:0 1px 3px #00000024;position:relative;line-height:0}
 /* Two fingers anywhere on this screen enlarge the picture, never this page. */
@@ -53,7 +49,7 @@ html:has(#s-screen:not([hidden])){touch-action:pan-y}html.fixed:has(#s-screen:no
 .shot{touch-action:none}
 .shot canvas{position:absolute;left:0;top:0;display:block;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;transform-origin:0 0}
 #s-screen{gap:12px}
-body.kb #s-screen .hint,body.kb #s-screen .keep,body.kb .two,body.kb .bar,body.kb #screen-card,body.kb #s-screen .site small{display:none}
+body.kb #s-screen .hint,body.kb #s-screen .keep,body.kb .two,body.kb .bar,body.kb #s-screen .site small{display:none}
 body.kb #s-screen .site{padding:6px 12px}
 .site button{margin:-6px -6px -6px auto;border:0;background:none;color:var(--blue);font:inherit;font-size:.9375rem;font-weight:600;min-height:44px;padding:0 8px;flex:none;white-space:nowrap}
 .site button[hidden]{display:none}
@@ -84,27 +80,15 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   <p class="lead">잠시만 기다려 주세요.</p>
 </section>
 
-<section class="screen" id="s-card" hidden>
-  <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small class="title"></small></div></div>
-  <h1 id="card-h"></h1>
-  <p class="lead" id="card-told" hidden></p>
-  <p class="alert" id="card-alert" hidden></p>
-  <div class="fields" id="card-fields"></div>
-  <label class="keep" id="keep-row" hidden><input type="checkbox" id="keep"><span>다음부터 자동으로 로그인<small>비밀번호를 컴퓨터에 암호화해 저장해요</small></span></label>
-  <div class="grow"></div>
-  <button class="cta" id="card-go"></button>
-  <button class="cta ghost" id="card-screen">화면을 보고 직접 하기</button>
-</section>
-
 <section class="screen" id="s-screen" hidden>
   <div class="site"><span class="lock"><svg class="lk" width="16" height="16" viewBox="0 0 24 24" fill="#3182f6" aria-hidden="true"><path d="M12 1a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-9a2 2 0 0 0-2-2h-1V6a5 5 0 0 0-5-5zm-3 8V6a3 3 0 1 1 6 0v3z"/></svg></span><div><b class="host"></b><small>실제 화면을 보는 중</small></div><button id="paste" hidden>붙여넣기</button></div>
   <p class="hint" id="hint" hidden><span aria-hidden="true">👆</span><span id="hint-text"></span></p>
   <div class="bar"><button id="screen-back" hidden>← 이전 페이지</button></div>
   <p class="alert" id="screen-alert" hidden></p>
   <div class="shot" id="shot"><canvas id="shot-img" role="img" aria-label="컴퓨터의 화면" width="390" height="780"></canvas><div class="wait" id="shot-wait">화면을 불러오는 중</div></div>
+  <label class="keep" id="keep-row" hidden><input type="checkbox" id="keep"><span>다음부터 자동으로 로그인<small>비밀번호를 컴퓨터에 암호화해 저장해요</small></span></label>
   <div class="grow"></div>
   <div class="two"><button class="cta ghost" id="screen-done">다 했어요</button><button class="cta ghost" id="screen-cant">못 하겠어요</button></div>
-  <button class="cta ghost" id="screen-card" hidden>입력창으로 하기</button>
 </section>
 
 <section class="screen" id="s-pick" hidden>
@@ -154,9 +138,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "잠시만 기다려 주세요.": "Just a moment.",
     "다음부터 자동으로 로그인": "Sign in automatically next time",
     "비밀번호를 컴퓨터에 암호화해 저장해요": "Your password is stored encrypted on your computer",
-    "화면을 보고 직접 하기": "Show the full page",
     "← 이전 페이지": "← Back",
-    "입력창으로 하기": "Simple form",
     "실제 화면을 보는 중": "Live view of the page",
     "컴퓨터의 화면": "The page on your computer",
     "화면을 불러오는 중": "Loading the page",
@@ -181,25 +163,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "이미 끝난 링크예요": "This link was already used",
     "다른 창에서 이어서 하고 있어요": "Open in another window",
     "암호화되지 않은 주소예요": "This address is not encrypted",
-    "{0} 로그인이 필요해요": "Sign in to {0}",
     "주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.": "The address changed to {0}. Check that this is the right site.",
-    "로그인": "Sign in",
-    "다음": "Next",
-    "카카오": "Kakao",
-    "네이버": "Naver",
-    "구글": "Google",
-    "애플": "Apple",
-    "쿠팡": "Coupang",
-    "토스": "Toss",
-    "이 사이트": "this site",
-    "비밀번호": "Password",
-    "입력": "Your answer",
-    "보기": "Show",
-    "숨기기": "Hide",
-    "이메일": "Email",
-    "아이디": "Username",
-    "연결이 잠깐 끊겼어요. 다시 연결되면 한 번 더 눌러 주세요.": "The connection dropped for a moment. Tap again once it is back.",
-    "확인하고 있어요": "Checking",
     "화면의 '{0}'을(를) 눌러서 이어서 해 보세요.": "Try “{0}” on the page.",
     "화면에 다른 로그인 방법이 있으면 골라 주세요.": "If the page offers another way to sign in, choose that.",
     "없으면 '못 하겠어요'를 눌러 주세요. Claude가 다른 길을 찾을게요.": "If there is none, tap “I can't do this” and Claude will find another way.",
@@ -221,6 +185,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "보내는 중에 연결이 끊겼어요. 다시 골라 주세요.": "The connection dropped while sending. Choose the file again.",
     "보내고 있어요 {0}%": "Sending {0}%",
     "글자를 쓰려면 그 칸을 한 번 더 눌러 주세요.": "Tap the field once more to type.",
+    "글자를 쓸 칸을 먼저 눌러 주세요.": "Tap the field you want to type in first.",
+    "비밀번호는 화면에 뜨는 키패드를 눌러서 넣어 주세요. 지울 때도 그 키패드의 지우기를 눌러야 해요.": "Enter the password on the keypad that opens on the page. To erase, use the keypad's own delete key.",
     "붙여넣기": "Paste",
     "이미 다른 곳에서 쓰고 있는 링크예요": "This link is in use somewhere else",
     "처음 연 창에서 이어서 해 주세요. 그 창이 없으면 Claude에게 새 링크를 달라고 하세요.": "Continue in the window that opened it first. If that window is gone, ask Claude for a new link.",
@@ -236,10 +202,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "화면이 멈춰서 다시 불러오고 있어요. 잠시만 기다려 주세요.": "The page froze and is loading again. Just a moment.",
     "사이트가 오래 걸리고 있어요. 화면을 보고 다 됐으면 '다 했어요'를 눌러 주세요.": "The site is taking a while. If the page looks finished, tap “I'm done”.",
     "화면을 보고, 다 됐으면 '다 했어요'를 눌러 주세요. 할 일이 남았으면 이어서 하면 돼요.": "If the page looks finished, tap “I'm done”. If something is left, just continue.",
-    "아직 다음 화면으로 넘어가지 않았어요. 넣은 내용이 맞는지 확인하고 다시 해 주세요.": "The page has not moved on. Check what you entered and try again.",
     "화면이 멈춰서 같은 페이지를 새로 열었어요. 하던 단계가 처음으로 돌아갔어요. 다시 해 주세요.": "The page froze, so it was opened again. It is back at the first step. Please start over.",
     "화면이 멈춰서 같은 페이지를 새로 열었어요. 넣던 내용이 있으면 다시 넣어 주세요.": "The page froze, so it was opened again. Enter anything you had typed once more.",
-    "화면이 바뀌어서 아무것도 넣지 않았어요. 다시 확인하고 넣어 주세요.": "The page changed, so nothing was entered. Check it and try again."
   };
   const T = (s, ...a) => (KO ? s : EN[s] ?? s)?.replace(/\{(\d)\}/g, (x, i) => a[i] ?? x);
   // Written by the agent in the user's language: "Claude가 예약을 확인하려고 해요", "Claude wants to check ...", or a whole sentence.
@@ -250,7 +214,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     for (const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); w.nextNode();) { const n = w.currentNode, s = n.nodeValue.trim(); if (EN[s]) n.nodeValue = n.nodeValue.replace(s, () => EN[s]); }
     for (const e of document.querySelectorAll("canvas[aria-label]")) e.setAttribute("aria-label", T(e.getAttribute("aria-label")));
   }
-  const screens = ["s-connect", "s-card", "s-screen", "s-pick", "s-done", "s-lost", "s-end"];
+  const screens = ["s-connect", "s-screen", "s-pick", "s-done", "s-lost", "s-end"];
   const show = (id) => { for (const s of screens) $(s).hidden = s !== id; window.scrollTo(0, 0); };
 
   // The key: from the link (#k=...) the first time, then from this tab's storage, so a reload or a trip to the SMS
@@ -270,7 +234,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     };
     const S = {
       connect: () => show("s-connect"),
-      card: () => onMessage({ t: "state", step: "login", ...base, alert, fields: [{ fid: 0, label: KO ? "아이디 또는 이메일" : "Username or email", kind: "username", value: "user@example.com" }, { fid: 1, label: "비밀번호", kind: "password" }], keep: "off" }),
       screen: web(KO ? "보안 문자 입력" : "Security check", '<rect x="470" y="230" width="340" height="110" rx="8" fill="#eef1f4"/><text x="640" y="302" font-size="46" font-family="Georgia" text-anchor="middle">7 K 2 Q 9</text>' + line(365, "", 1)),
       code: web(KO ? "인증번호 입력" : "Enter the code", say(250, KO ? "010-****-1234로 보낸" : "We sent a 6-digit code") + say(278, KO ? "6자리 번호를 입력하세요." : "to ***-***-1234.") + [0, 1, 2, 3, 4, 5].map((n) => box(470 + n * 58, 335, 50, !n)).join("")),
       login: web(KO ? "로그인" : "Sign in", line(270, KO ? "아이디 또는 이메일" : "Username or email", 1) + line(345, KO ? "비밀번호" : "Password"), { keep: "off" }),
@@ -312,9 +275,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   if (!device && !demo) { device = b64u(crypto.getRandomValues(new Uint8Array(24))); try { localStorage.setItem("hd", device); } catch {} }
   const NEW = "Claude에게 새 링크를 달라고 하세요.";
 
-  // Digits only when the field takes nothing but a phone number: "이메일 또는 휴대전화" (Google), "아이디 또는 전화번호" (Naver) take letters.
-  const PHONE = /전화|휴대폰|핸드폰|phone|mobile/i;
-  const keysFor = (label) => /e-?mail|이메일|메일/i.test(label) ? "email" : /아이디|계정|\bid\b|user|account|login|name|이름/i.test(label) || !PHONE.test(label) ? "text" : "tel";
   async function connect() {
     if (stop) return;
     if (!k) { try { k = await derive(keyB64); } catch { return end("이 링크는 끝났어요", "Claude에게 새 링크를 달라고 하세요."); } }
@@ -381,104 +341,29 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
 
   // ---- screens ---------------------------------------------------------------------------------------------
   const setSite = (m) => { for (const e of document.querySelectorAll(".host")) e.textContent = (m.host || "").replace(/\./g, ".\u200b"); for (const e of document.querySelectorAll(".title")) e.textContent = m.secure === false ? T("암호화되지 않은 주소예요") : m.title || ""; for (const e of document.querySelectorAll(".lock")) e.style.visibility = m.secure === false ? "hidden" : ""; };
-  const lockSvg = '';
 
-  // "Sign in automatically next time": one box to tick, under the card or under the site's own login page. It stays as the
+  // "Sign in automatically next time": one box to tick under the site's login page. It stays as the
   // person left it for as long as the site is the same.
   let keepHost = "";
-  function keepRow(m, above) {
-    above.after($("keep-row"));
+  function keepRow(m) {
     $("keep-row").hidden = !m.keep;
     if (m.keep && keepHost !== m.host) { keepHost = m.host; $("keep").checked = m.keep === "on"; }
     else if (m.keep && $("keep").checked !== (m.keep === "on")) tickKeep(); // changed while it was cut off
   }
   const tickKeep = () => send({ op: "keep", on: $("keep").checked });
-  const goWord = (m) => T(m.step === "form" ? "다음" : "로그인"); // "form": the id first, the password next
-  function cardFor(m) {
-    current = m;
-    setSite(m);
-    const fields = m.fields;
-    $("card-h").textContent = T("{0} 로그인이 필요해요", siteName(m));
-    const say = [m.moved && T("주소가 {0}(으)로 바뀌었어요. 맞는 곳인지 확인해 주세요.", m.moved), T(m.note || (m.calm && m.told ? "" : m.alert))].filter(Boolean).join(" ");
-    $("card-told").hidden = !m.told || say.includes(m.told);
-    $("card-told").textContent = m.told || "";
-    $("card-alert").hidden = !say;
-    $("card-alert").textContent = say;
-    $("card-alert").classList.toggle("calm", !!m.calm && !m.moved);
-    $("card-go").textContent = goWord(m);
-    const box = $("card-fields");
-    // The same card again (a reconnect, a message from the site): keep what was typed.
-    const card = [m.host, m.step, ...fields.map((f) => f.label + f.kind)].join("|");
-    keepRow(m, box);
-    const kept = box.dataset.card === card ? [...box.querySelectorAll("input")].map((i) => i.value) : [];
-    box.dataset.card = card;
-    box.textContent = "";
-    fields.forEach((f, j) => { const el = textField(f); box.appendChild(el); if (kept[j]) el.querySelector("input").value = kept[j]; });
-    show("s-card");
-    const first = box.querySelector("input");
-    if (first && document.activeElement !== first && kept.length) first.focus();
-  }
-
-  function siteName(m) {
-    const h = (m.host || "").replace(/^www\./, "");
-    const known = { "kakao.com": "카카오", "naver.com": "네이버", "google.com": "구글", "apple.com": "애플", "coupang.com": "쿠팡", "toss.im": "토스" };
-    for (const d in known) if (h === d || h.endsWith("." + d)) return T(known[d]);
-    const parts = h.split(":")[0].split(".");
-    if (/^\d+$/.test(parts[parts.length - 1])) return T("이 사이트"); // an IP address
-    const sl = /^(co|or|go|ac|ne|re|pe|com|net|org|gov|edu)$/.test(parts[parts.length - 2] || "") && (parts[parts.length - 1] || "").length === 2;
-    const name = parts[parts.length - (sl ? 3 : 2)] || "";
-    return name && name.length <= 12 ? name : T("이 사이트");
-  }
-
-  function textField(f) {
-    const wrap = document.createElement("div");
-    wrap.className = "field";
-    const id = "f" + f.fid;
-    const label = document.createElement("label");
-    label.htmlFor = id;
-    label.textContent = T(f.label || (f.kind === "password" ? "비밀번호" : "입력"));
-    const b = document.createElement("div");
-    b.className = "box";
-    const i = document.createElement("input");
-    i.id = id;
-    i.dataset.fid = f.fid;
-    i.autocapitalize = "off"; i.autocorrect = "off"; i.spellcheck = false;
-    if (f.kind === "password") { i.type = "password"; i.autocomplete = "current-password"; }
-    else if (f.kind === "username") { const k = keysFor(f.label); i.type = k === "email" && !PHONE.test(f.label) ? "email" : "text"; i.autocomplete = "username"; i.inputMode = k; }
-    else { i.type = "text"; i.autocomplete = "off"; if (f.numeric) i.inputMode = "numeric"; }
-    if (f.secret) i.dataset.secret = 1;
-    if (f.max) i.maxLength = f.max;
-    if (f.value) i.value = f.value;
-    i.enterKeyHint = "go";
-    i.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
-    b.appendChild(i);
-    if (f.kind === "password") {
-      const eye = document.createElement("button");
-      eye.type = "button"; eye.textContent = T("보기");
-      eye.onclick = () => { i.type = i.type === "password" ? "text" : "password"; eye.textContent = i.type === "password" ? T("보기") : T("숨기기"); i.focus(); };
-      b.appendChild(eye);
-    }
-    wrap.append(label, b);
-    return wrap;
-  }
-
-  let going = false;
-  async function go() {
-    if (going) return;
-    const values = {};
-    for (const i of $("card-fields").querySelectorAll("input")) if (i.value) values[i.dataset.fid] = i.value;
-    if (!Object.keys(values).length) return;
-    // Not connected: keep what was typed, say so, and let the user press again.
-    if (!send({ op: "fill", values, host: current.host, keep: !!current.keep && $("keep").checked })) { $("card-alert").textContent = T("연결이 잠깐 끊겼어요. 다시 연결되면 한 번 더 눌러 주세요."); $("card-alert").classList.remove("calm"); $("card-alert").hidden = false; return; }
-    going = true;
-    $("card-go").disabled = true;
-    $("card-go").textContent = T("확인하고 있어요");
-    probe(); // the fields are emptied only when the computer says it has them
-  }
-  function got() { for (const i of $("card-fields").querySelectorAll("input")) if (i.type === "password" || i.dataset.secret) i.value = ""; }
-
   // ---- live screen --------------------------------------------------------------------------------------------
   const typer = $("typer");
+  const PAD = "비밀번호는 화면에 뜨는 키패드를 눌러서 넣어 주세요. 지울 때도 그 키패드의 지우기를 눌러야 해요.";
+  // A real keyboard (the link opened on a computer), and no box has the cursor: a key that does nothing says why, and
+  // Backspace does not leave this page, as it does in some browsers.
+  document.addEventListener("keydown", (e) => {
+    if (document.activeElement?.matches("textarea, input:not([type=checkbox])") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "Backspace") e.preventDefault(); else if (!/^\S$/.test(e.key) && e.key !== "Process") return;
+    if (!live || $("s-screen").hidden) return;
+    // The page may have put the cursor into a box by itself, and it looks ready: what is typed goes there.
+    resetTyper(); typer.focus({ preventScroll: true }); blind = true;
+    if (e.key === "Backspace") edit(1, "");
+  });
   function screenFor(m) {
     current = m;
     setSite(m);
@@ -496,10 +381,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       camera: T("이 단계는 카메라가 필요해요. 이 사이트의 휴대폰 앱이나 휴대폰 브라우저에서 해 주세요. '못 하겠어요'를 누르면 Claude에게 알려요."),
     }[m.blocked];
     $("screen-done").hidden = !!no;
-    $("screen-back").hidden = !m.back; $("screen-card").hidden = !m.card;
-    keepRow(m, $("shot"));
+    $("screen-back").hidden = !m.back;
+    keepRow(m);
     if (no) { $("screen-alert").textContent = no; $("screen-alert").hidden = false; $("screen-alert").classList.add("calm"); }
-    hint(typeof m.approve === "string" ? T("휴대폰 앱에서 승인한 다음, 화면의 '{0}'을(를) 눌러 주세요.", m.approve) : m.approve && "휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요.");
+    hint(typeof m.approve === "string" ? T("휴대폰 앱에서 승인한 다음, 화면의 '{0}'을(를) 눌러 주세요.", m.approve) : m.approve ? "휴대폰 앱에서 승인해 주세요. 승인하면 저절로 넘어가요." : m.padded && PAD);
     const was = live;
     if (!was) { $("shot-wait").hidden = false; $("shot-wait").textContent = T("화면을 불러오는 중"); }
     live = true;
@@ -527,12 +412,17 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     fitTimer = setTimeout(place, 120);
   }
   // A notice above the picture comes or goes: what is on the picture stays where it is on the screen, under the finger.
+  // But the part with the work, or its first box, is not pushed out of sight behind the notice: after a wrong password
+  // it is needed again.
   let topWas = 0;
   function place() {
     if (!live) return;
     $("shot").style.height = room() + "px";
     const kb = document.body.classList.contains("kb"), top = $("shot").offsetTop;
-    if (topWas && zoom.k > 1) zoom.y -= top - topWas;
+    if (topWas && zoom.k > 1) {
+      const on = aimed && !byHand ? [aimed.y, aimed.fy].map((y) => zoom.y + y * img.width * base * zoom.k / aimed.vw).find((y) => y >= 0) : NaN, by = top - topWas;
+      zoom.y -= by > 0 && on >= 0 ? Math.max(0, Math.min(by, on - 8)) : by;
+    }
     topWas = top;
     paint(kb);
     if (kb) scrollTo(0, 0);
@@ -550,7 +440,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     const i = new Image(), c = $("shot-img");
     i.src = u;
     await i.decode();
-    if (c.width !== i.naturalWidth || c.height !== i.naturalHeight) { c.width = i.naturalWidth; c.height = i.naturalHeight; paint(); }
+    if (c.width !== i.naturalWidth || c.height !== i.naturalHeight) {
+      const other = Math.abs(i.naturalWidth * c.height / (i.naturalHeight * c.width) - 1) > .005; // another window, nearly of the same shape: the part was enlarged on the picture of the one before
+      c.width = i.naturalWidth; c.height = i.naturalHeight; paint();
+      if (other && aimed && !byHand) part ||= aimed;
+    }
     c.getContext("2d").drawImage(i, 0, 0);
     aimAt();
   }
@@ -665,10 +559,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     if (!tapAt) return;
     // Phones open the keyboard only from inside the tap itself: so only when there is a field at that spot. Tapping
     // a picture or a button must not make the keyboard jump up.
-    spot = tapAt;
+    spot = tapAt; blind = false;
     const { x, y } = tapAt, p = places.find(([l, t, r, b]) => x >= l - .01 && x <= r + .01 && y >= t - .01 && y <= b + .01) || (hidden && Math.abs(x - hidden.x) < .15 && Math.abs(y - hidden.y) < .05 && [0, 0, 0, 0, 0, hidden.numeric]);
     if (p) { typer.inputMode = p[5] ? "numeric" : "text"; typer.autocomplete = p[6] ? "one-time-code" : "off"; resetTyper(); typer.focus({ preventScroll: true }); } else typer.blur();
-    send({ op: "tap", i: ++taps, ...tapAt });
+    send({ op: "tap", i: ++taps, host: current?.host, ...tapAt });
     tapAt = null;
   });
 
@@ -677,18 +571,25 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   // syllable as it goes, Android replaces whole words) works its own way; what changed is sent. One invisible
   // character stays in front, so Backspace works on a box that was already filled on the site.
   const SENT = "\u200b";
-  let was = SENT;
+  let was = SENT, blind = false;
+  const edit = (del, s) => { send({ op: "edit", host: current?.host, del, s, ...(blind && { blind }) }); blind = false; };
   const resetTyper = () => { typer.value = was = SENT; try { typer.setSelectionRange(1, 1); } catch {} };
   typer.addEventListener("input", () => {
     const now = typer.value, a = [...was], b = [...now];
     let n = 0;
     while (n < a.length && n < b.length && a[n] === b[n]) n++;
     const del = a.length - n - (!n && b.length ? 1 : 0); // filled in as a whole (a code from Messages): the invisible one is gone too, and is no Backspace
-    if (del || b.length - n) send({ op: "edit", del, s: b.slice(n).join("") });
+    if (del || b.length - n) edit(del, b.slice(n).join(""));
     was = now;
     if (!now.startsWith(SENT)) resetTyper();
   });
-  typer.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); send({ op: "key", k: "Enter" }); resetTyper(); } });
+  // Keys of a real keyboard that write nothing. The cursor they move is the page's, so the box here starts anew.
+  typer.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    const all = e.key.toLowerCase() === "a" && (e.metaKey || e.ctrlKey) && !e.altKey, plain = !e.metaKey && !e.ctrlKey && !e.altKey;
+    if (!all && !(plain && (/^(Enter|Delete|Home|End|Arrow(Left|Right|Up|Down))$/.test(e.key) || (e.key === "Tab" && !e.shiftKey)))) return;
+    e.preventDefault(); send({ op: "key", k: all ? "All" : e.key }); resetTyper();
+  });
   typer.addEventListener("beforeinput", (e) => { if (e.inputType === "insertLineBreak") { e.preventDefault(); send({ op: "key", k: "Enter" }); resetTyper(); } });
   typer.addEventListener("blur", fit);
   typer.addEventListener("focus", fit);
@@ -763,10 +664,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   function onMessage(m) {
     if (stop) return; // it has ended, and the page says why
     if (m.t === "state") {
-      going = false; finished = false; $("card-go").disabled = false;
-      if (m.step === "screen") return screenFor(m);
-      live = false;
-      return cardFor(m);
+      finished = false;
+      return screenFor(m);
     }
     if (m.t === "places") { places = m.list; return; }
     if (m.t === "aim") { if (live) { newAim(m); paint(); aimAt(); } return; }
@@ -778,37 +677,30 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       if (start.way) { zoom = { ...start.z }; paint(); for (const e of start.way) send({ op: "move", ...at(e) }); start.last = null; }
       return;
     }
-    if (m.t === "got") return got();
-    if (m.t === "redo") { going = false; $("card-go").disabled = false; return; }
     if (m.t === "pong") return;
     if (m.t === "final") { stop = true; $("done-undo").hidden = true; return; }
     if (m.t === "pick" || m.t === "file") return pick(m);
     if (m.t === "sent") return;
     if (m.t === "focus") { if (!live || (m.i && m.i !== taps)) return; // the answer to an earlier tap must not close the keyboard of this one
       if (m.unsure) return; // nobody could look: the keyboard stays as it is
-      if (!m.field) { hidden = null; typer.blur(); } else if (document.activeElement !== typer) { hidden = spot && { ...spot, numeric: m.numeric }; hint("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); } else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
+      if (!m.field) { hidden = null; typer.blur(); if (!m.i) hint(current?.padded ? PAD : "글자를 쓸 칸을 먼저 눌러 주세요."); } else if (document.activeElement !== typer) { hidden = spot && { ...spot, numeric: m.numeric }; hint("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); } else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
     if (m.t === "busy") { if (live && m.text) { $("screen-alert").textContent = T(m.text); $("screen-alert").classList.add("calm"); $("screen-alert").hidden = false; } return; }
     if (m.t === "ask") {
       setTimeout(() => { const a = m.prompt ? prompt(m.text, m.value) : confirm(m.text); send({ op: "dialog", ok: m.prompt ? a !== null : a, text: m.prompt ? a : undefined }); }, 50);
       return;
     }
-    if (m.t === "notice") { const a = live ? $("screen-alert") : $("card-alert"); a.textContent = T(m.text, ...(m.with || [])); a.classList.toggle("calm", !!m.calm); a.hidden = false; return; }
+    if (m.t === "notice") { const a = $("screen-alert"); a.textContent = T(m.text, ...(m.with || [])); a.classList.toggle("calm", !!m.calm); a.hidden = false; return; }
     if (m.t === "end") return m.why === "window-closed" ? end("로그인 창이 닫혔어요", "로그인됐는지 Claude가 확인할게요. 이 창은 닫아도 돼요.") : m.why === "other-phone" ? end("이미 다른 곳에서 쓰고 있는 링크예요", "처음 연 창에서 이어서 해 주세요. 그 창이 없으면 Claude에게 새 링크를 달라고 하세요.") : end("이 링크는 끝났어요", NEW);
     if (m.t === "done") { finished = true; live = false; $("done-undo").hidden = false; typer.blur(); $("s-done").querySelector(".lead").innerHTML = ["Claude가 이어서 할게요.", "이 창은 닫아도 돼요.", m.kept && "다음부터 이 사이트는 자동으로 로그인해요."].filter(Boolean).map((x) => T(x)).join("<br>"); $("done-what").textContent = T("{0} · {1}에 끝난 일이에요. 새 링크를 받았다면 그 링크를 눌러 주세요.", current?.host || m.host || "", new Date().toLocaleTimeString(KO ? "ko-KR" : [], { hour: "numeric", minute: "2-digit" })); return show("s-done"); }
     if (m.t === "error") {
-      going = false; $("card-go").disabled = false;
       if (m.code === "tab-gone") return end("그 페이지가 닫혔어요", "Claude에게 새 링크를 달라고 하세요.");
       const msg = m.code === "slow" ? T("컴퓨터가 늦게 답해요. 잠시 뒤 다시 눌러 주세요.") : T("잘 안 됐어요. 한 번 더 눌러 주세요.");
-      const a = live ? $("screen-alert") : $("card-alert");
+      const a = $("screen-alert");
       a.textContent = msg; a.classList.remove("calm"); a.hidden = false;
-      if (!live && current) $("card-go").textContent = goWord(current);
     }
   }
 
-  $("card-go").onclick = go;
   $("keep").onchange = tickKeep;
-  $("card-screen").onclick = () => send({ op: "screen" });
-  $("screen-card").onclick = () => send({ op: "card" });
   $("screen-back").onclick = () => send({ op: "back" });
   $("screen-done").onclick = () => send({ op: "done" });
   $("screen-cant").onclick = () => send({ op: "cant" });

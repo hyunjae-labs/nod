@@ -104,19 +104,12 @@ test("a new address is looked up only where a \"not there yet\" is not remembere
   assert.equal(await inDns("new-name.example.com", { servers: [], blind: 1 }), null);
 });
 
-test("the phone's keyboard fits what the field takes", () => {
-  const src = readFileSync(new URL("../src/phone.html", import.meta.url), "utf8");
-  const keysFor = new Function(/const PHONE = .*/.exec(src)[0] + /const keysFor = .*/.exec(src)[0] + "return keysFor;")();
-  for (const [label, want] of [["이메일 또는 휴대전화", "email"], ["Email or phone", "email"], ["아이디 또는 전화번호", "text"], ["카카오메일 아이디, 이메일, 전화번호", "email"],
-    ["Phone, email, or username", "email"], ["Username or phone number", "text"], ["아이디", "text"], ["휴대폰 번호", "tel"], ["전화번호", "tel"], ["Phone number", "tel"], ["Mobile number", "tel"]]) assert.equal(keysFor(label), want, label);
-});
-
 test("every sentence the phone can show has its English", () => {
   const read = (f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8");
   const html = read("phone.html"), at = html.indexOf("const EN = {"), to = html.indexOf("\n  };", at);
   const EN = new Function(html.slice(at, to + 5) + "return EN;")();
   const code = html.slice(html.indexOf("<script>"), at) + html.slice(to);
-  const said = [...(code + read("daemon.mjs")).split("\n").filter((l) => !/^\s*\/\/|KO \?|const (PHONE|keysFor|whyLine) /.test(l) || /T\(/.test(l)).join("\n").matchAll(/"([^"\n]*[가-힣][^"\n]*)"/g)].map((m) => m[1])
+  const said = [...(code + read("daemon.mjs")).split("\n").filter((l) => !/^\s*\/\/|KO \?|const whyLine /.test(l) || /T\(/.test(l)).join("\n").matchAll(/"([^"\n]*[가-힣][^"\n]*)"/g)].map((m) => m[1])
     .filter((s) => !/^(ko|오후 7:29)$/.test(s));
   assert.ok(said.length > 60);
   assert.deepEqual(said.filter((s) => !EN[s]), []);
@@ -143,4 +136,12 @@ let s = ""; process.stdin.on("data", (d) => (s += d)).on("end", async () => {
     assert.deepEqual(await b.bridge.ask("list"), { codes: [403, 403], op: "list" });
     await assert.rejects(b.bridge.ask("cmd", { target: "x", method: "Network.getAllCookies", params: {} }), /NOT_IN_USERS_CHROME/);
   } finally { b.stop(); b.bridge.stop?.(); delete process.env.NOD_EGO; rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("Tailscale: never the port where something else is served", async () => {
+  const { freePort } = await import("../src/tunnel.mjs"), at = (proxy) => ({ Handlers: { "/": { Proxy: proxy } } }), mine = "http://127.0.0.1:1", other = at("http://127.0.0.1:2");
+  assert.equal(freePort(undefined, "a", mine), 8443);
+  assert.equal(freePort({ "a:8443": other }, "a", mine), 8444);
+  assert.equal(freePort({ "a:8443": other, "a:8444": at(mine) }, "a", mine), 8444);
+  assert.equal(freePort(Object.fromEntries([8443, 8444, 8445, 8446].map((p) => ["a:" + p, other])), "a", mine), undefined);
 });

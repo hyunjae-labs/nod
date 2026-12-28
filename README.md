@@ -6,12 +6,12 @@ You are out, Claude is working in a browser on your computer, and the site asks 
 
 [한국어 README](README.ko.md) · [Changelog](CHANGELOG.md)
 
-![Four phone screens: signing in, a one-time code and a CAPTCHA on the site's own page, and the finished screen](docs/hero-en.png)
+![Four phone screens: signing in, a one-time code and a CAPTCHA, each on the site's own page, and the finished screen](docs/hero-en.png)
 
 ## What you get
 
 - **Nothing to install on the phone.** The link opens in its browser, in English or Korean, whichever the phone uses.
-- **Made for a small screen.** A login is two plain boxes. Everything else (a code, a CAPTCHA, a security keypad, a payment) you do on the site's own page, with the part that needs you enlarged from the start.
+- **Made for a small screen.** You see the site's own page, with the part that needs you (a login, a code, a CAPTCHA, a security keypad, a payment) enlarged from the start.
 - **It ends by itself.** nod notices that the login went through and Claude goes on; you close the page.
 - **Passwords stay out of the chat.** What you type is encrypted on the phone and goes straight into the page's box.
 - **Sign in once.** Tick "Sign in automatically next time" and the next login on that site needs no link.
@@ -78,7 +78,7 @@ Not possible from the phone; it says so and points to another way (another login
 
 ## Saved logins
 
-nod has its own small password store, so nobody needs Bitwarden, 1Password or the like. Below a login, in nod's boxes and on the site's own page alike, the user can tick **"Sign in automatically next time"** (off, unless a login is saved for that site already). Once that login has gone through, it is saved, and the next `nod ask` for that site signs in by itself, without a link. Only what needs a person (a code, a CAPTCHA, an approval) still goes to the phone.
+nod has its own small password store, so nobody needs Bitwarden, 1Password or the like. Below the picture of a login page the user can tick **"Sign in automatically next time"** (off, unless a login is saved for that site already). Once that login has gone through, it is saved, and the next `nod ask` for that site signs in by itself, without a link. Only what needs a person (a code, a CAPTCHA, an approval) still goes to the phone.
 
 - Used only on the exact same address (scheme, host, port), over HTTPS, in a login form with one password box. Not on look-alike addresses, nor on sign-up, change-password, order or payment pages.
 - If the site refuses it, it is tried once and then left alone until the user types a new one, so an account does not get locked.
@@ -122,7 +122,7 @@ Other commands: `nod saved`, `forget <site|--all>`, `nod status`, `cancel <id>`,
 
 - The link holds a random key after `#`. Every message between phone and computer is encrypted with it, bound to one connection, and cannot be replayed. The first window that does something on the link keeps it (opening alone does not, so moving from KakaoTalk's browser to Safari works); once nobody looks at that window any more (closed, or behind another one), a new window may go on with the link, so that the same person can open it again: from any connection while the page is still as it was, and only from the same internet connection after something was typed, pressed or opened, or once the page has moved on by itself (an approval in an app). There is no registration of devices, so for up to those 60 minutes whoever gets the link before the user has used it can see the page and take the link over (not learn a password: none has been typed yet), and the user then sees that it is in use elsewhere; the link must be opened within 60 minutes (people often see the message late) and ends when the step is done, after 30 minutes without use, or after an hour.
 - **Cloudflare is trusted.** The phone's page is delivered through a Cloudflare Quick Tunnel. What passes through is encrypted, but someone who controls the tunnel could change the page itself, as with any website's host. Quick Tunnels have no uptime guarantee.
-- **When Cloudflare cannot be reached** or limits this computer, and the user already has Tailscale with HTTPS on and a phone online in it, the link goes through `tailscale serve` (port 8443) instead: only the user's own devices reach it, through no third party. It is closed again once Cloudflare is back. nod never sets up Tailscale; `NOD_NO_TAILSCALE=1` turns this off. No other company is ever used.
+- **When Cloudflare cannot be reached** or limits this computer, and the user already has Tailscale with HTTPS on and a phone online in it, the link goes through `tailscale serve` (port 8443, or the next free one) instead: only the user's own devices reach it, through no third party. It is closed again once Cloudflare is back. nod never sets up Tailscale; `NOD_NO_TAILSCALE=1` turns this off. No other company is ever used.
 - **Other programs on this computer.** The browser has no debugging port: an extension inside it talks to nod on 127.0.0.1, at an address with a random key (`nod browser` prints it for the agent). Any program running as the same user can still read that key. On a computer shared with people you do not trust, do not use nod. The agent can see everything in its browser, including what is typed there.
 - Passwords are stored only when the user ticks the box, and stay until they untick it; codes never are; neither is ever logged or printed. The store is one file encrypted with AES-256-GCM (`~/.nod/vault.json`). Its key is in the Keychain on macOS and sealed to the Windows account (DPAPI) on Windows. On Linux it is a file next to it that only the user can read, because asking a locked keyring would open a window: there a copy of the whole folder can be opened. On every system, a program running as the user, the agent included, could get at saved logins if it set out to, as with any unlocked password manager.
 - Logins stay in the browser profile (`~/.nod/browser-profile`, readable only by you). On Windows cookies are also encrypted with the system's key store; on Linux and macOS they are not, because the system would stop every page behind a password window. The browser is updated by nod, twice a day at most, while nobody is using it.

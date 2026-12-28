@@ -1,6 +1,6 @@
 // Aside and ego lite (--aside, --ego), the real programs: everything a person may meet on the phone, in a tab there.
 // node test/others.mjs aside | ego. Skipped when that browser is not on this computer (so never on GitHub).
-import { chromium, devices } from "playwright-core";
+import { devices } from "playwright-core";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -8,8 +8,9 @@ import { tmpdir, homedir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cftExe } from "../src/fetchbrowser.mjs";
-import { findBrowser, killProfile } from "../src/browser.mjs";
+import { killProfile } from "../src/browser.mjs";
 import { OTHERS, toolOf } from "../src/others.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const KIND = process.argv[2], IN = "--" + KIND;
 if (!OTHERS[KIND]) { console.log("usage: node test/others.mjs aside | ego"); process.exit(1); }
@@ -35,13 +36,14 @@ const site = createServer((q, r) => {
   // A payment window of another site over the whole page, as the big payment services do it.
   if (u.pathname === "/pay") return html("주문서", `<iframe title="전자결제" src="http://localhost:${site.address().port}/window?order=${"a1b2c3".repeat(50)}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>`);
   if (u.pathname === "/window") { r.setHeader("content-type", "text/html; charset=utf-8"); return r.end(`<body style="margin:0;background:#0008"><div style="width:440px;height:560px;margin:40px auto;background:#fff;font:16px sans-serif"><div style="padding:180px 24px 0"><h2>휴대폰 번호를 입력해 주세요</h2><label for=no>휴대폰번호</label><input id=no type=tel autocomplete=off style="position:absolute;top:300px;margin-left:-84px;width:380px;height:50px" oninput="fetch('/card?v='+encodeURIComponent(this.value))"></div></div>`); }
-  if (u.pathname === "/popup") return html("로그인 창", `<form action=/login method=post><label for=i>아이디</label><input id=i name=i autocomplete=username><label for=p>비밀번호</label><input type=password id=p name=p><button>로그인</button></form>`);
+  if (u.pathname === "/popup") got.popup = true;
+  if (u.pathname === "/popup") return html("로그인 창", `<form action=/login method=post><label for=i>아이디</label><input id=i name=i autocomplete=username ${at(110)}><label for=p>비밀번호</label><input type=password id=p name=p ${at(160)}><button ${at(210)}>로그인</button></form>`);
   if (u.pathname === "/login") { let b = ""; q.on("data", (d) => (b += d)); return q.on("end", () => { got.login = decodeURIComponent(b); html("됐어요", "<script>opener&&opener.postMessage('로그인됨','*');setTimeout(()=>close(),500)</script>"); }); }
   if (/^\/(file|ask|card)$/.test(u.pathname)) { got[u.pathname.slice(1)] = v; return r.end(); }
   if (u.pathname === "/more") { got.more = true; return html("안내", `<select ${at(60)}><option>하나<option>둘</select><p style="margin-top:80px">${"이용 안내를 읽어 주세요. 예약은 다음 화면에서 이어집니다. ".repeat(12)}</p>`); }
   if (u.pathname === "/done") { got.done = v; return html("완료", "<h1>환영합니다</h1>"); }
   if (u.pathname === "/signin" && q.method === "POST") { let b = ""; q.on("data", (d) => (b += d)); return q.on("end", () => { got.signin = (got.signin || 0) + (/id=kim&pw=pass-1/.test(b) ? 1 : 100); r.writeHead(302, { location: "/home" }); r.end(); }); }
-  if (u.pathname === "/signin") return html("로그인", `<form action=/signin method=post><label for=i>아이디</label><input id=i name=id autocomplete=username><label for=p>비밀번호</label><input type=password id=p name=pw autocomplete=current-password><button>로그인</button></form>`);
+  if (u.pathname === "/signin") return html("로그인", `<form action=/signin method=post><label for=i>아이디</label><input id=i name=id autocomplete=username ${at(110)}><label for=p>비밀번호</label><input type=password id=p name=pw autocomplete=current-password ${at(160)}><button ${at(210)}>로그인</button></form>`);
   if (u.pathname === "/home") return html("내 정보", "<h1>환영합니다</h1><p>김 회원님의 예약 내역이에요.</p><a href=/signin>로그아웃</a>");
   if (u.pathname === "/size") { got.size = u.searchParams.get("v"); return r.end(); }
   if (u.pathname === "/private") return html("내 비밀 메일", "아무에게도 안 보여야 함");
@@ -85,7 +87,7 @@ try {
   check("AI가 열어 둔 탭으로 링크를 만듦", ask.code === 0 && link, ask.out);
   const waiting = cli("wait", id, "--timeout", "100");
 
-  phones = await chromium.launch({ executablePath: findBrowser() || env.NOD_CFT, headless: true });
+  phones = await launchChrome({ otherwise: env.NOD_CFT });
   const phone = await (await phones.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage();
   phone.on("pageerror", (e) => console.log("휴대폰 오류", e.message));
   phone.on("dialog", (d) => { got.asked = d.message(); d.accept(); });
@@ -113,9 +115,9 @@ try {
   check("주소가 긴 결제창에서도 키보드가 안 닫힘", (await sleep(1500), await phone.evaluate(() => document.activeElement?.id === "typer")));
   check("그 칸에 글자가 들어감", await until(() => got.card === "4242"), got.card);
   await tap(100, 128);
-  check("새 창으로 뜬 로그인을 따라감", await phone.waitForFunction(() => document.querySelectorAll("#s-card:not([hidden]) #card-fields input").length === 2, null, { timeout: 12000 }).then(() => true, () => false));
-  const boxes = await phone.$$("#card-fields input");
-  if (boxes.length === 2) { await boxes[0].fill("hong"); await boxes[1].fill("s3cret!"); await phone.click("#card-go"); }
+  check("새 창으로 뜬 로그인을 따라감", await until(() => got.popup, 12000));
+  await sleep(3000); await live(); await tap(100, 128); await typing(); await phone.keyboard.type("hong"); await sleep(400);
+  await tap(100, 178); await typing(); await phone.keyboard.type("s3cret!"); await sleep(400); await tap(100, 228);
   check("아이디와 비밀번호가 들어감", await until(() => got.login === "i=hong&p=s3cret!"), got.login);
   await sleep(1500);
   await live();
@@ -140,9 +142,9 @@ try {
   check("새 탭을 열면 로그인돼 있음", opened.code === 0 && /회원님/.test((await cli("read", IN, "--tab", opened.out.split(" ")[0])).out), opened.out);
   check("탭이 여럿이면 고르게 함", two.code === 3 && /완료/.test(two.out), two.out);
   const first = await cli("ask", "--open", SITE + "/signin", IN, "--no-wait"), page2 = await phones.contexts()[0].newPage();
-  await page2.goto(first.out.match(/http\S+#k=\S+/)[0]); await page2.waitForSelector("#s-card:not([hidden])", { timeout: 15000 });
-  await page2.locator("#s-card input:not([type=checkbox])").nth(0).fill("kim"); await page2.locator("#s-card input:not([type=checkbox])").nth(1).fill("pass-1"); await page2.check("#keep");
-  await page2.locator("#s-card button", { hasText: /^로그인$/ }).click();
+  await page2.goto(first.out.match(/http\S+#k=\S+/)[0]); await page2.waitForSelector("#s-screen:not([hidden])", { timeout: 15000 }); await page2.waitForSelector("#shot-wait", { state: "hidden", timeout: 15000 }); await sleep(700);
+  const tap2 = async (y) => { const box = await page2.locator("#shot-img").boundingBox(), k = box.width / +got.size.split("x")[0]; await page2.touchscreen.tap(box.x + 100 * k, box.y + y * k); await sleep(700); };
+  await tap2(128); await page2.keyboard.type("kim"); await sleep(400); await tap2(178); await page2.keyboard.type("pass-1"); await sleep(400); await page2.check("#keep"); await tap2(228);
   const sent = Date.now(), ended = page2.waitForSelector("#s-done:not([hidden])", { timeout: 30000 }).then(() => Date.now() - sent, () => 0);
   check("자동 로그인을 켜고 로그인함", await until(() => got.signin === 1) && (await cli("wait", first.out.match(/nod wait (\S+)/)[1], "--timeout", "30")).code === 0, got.signin + " " + (await page2.innerText("body")));
   check("끝난 것을 바로 알아챔", (await ended) > 0 && (await ended) < 8000, await ended);

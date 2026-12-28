@@ -1,5 +1,5 @@
 // Things real sites do: alert() on a wrong password, a confirm(), an error line in the page, a login in its own
-// window, a login that takes its time, a jump to another site between the card and the send. And what an attacker
+// window, a login that takes its time, a jump to another site while the person types. And what an attacker
 // tries: replay, a second phone, a cancelled link, the agent's API through the tunnel, broken requests.
 import { chromium, webkit, devices } from "playwright-core";
 import { spawn } from "node:child_process";
@@ -9,8 +9,9 @@ import { mkdtempSync, rmSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findBrowser, killProfile } from "../src/browser.mjs";
+import { killProfile } from "../src/browser.mjs";
 import { K } from "../src/keys.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = mkdtempSync(join(tmpdir(), "nod-pages-"));
@@ -30,6 +31,7 @@ const PAGES = {
   "/popup": form(`()=>{opener.document.body.innerHTML='<h1>환영합니다</h1>';window.close()}`),
   "/plain": form(`()=>{}`),
 };
+PAGES["/focus"] = PAGES["/plain"].replace("id=pw", "id=pw autofocus"); // the cursor is in the password box at once
 const site = createServer((q, r) => { r.setHeader("content-type", "text/html; charset=utf-8"); r.end(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>시험</title><body>${PAGES[q.url] || ""}`); });
 await new Promise((r) => site.listen(0, "0.0.0.0", r));
 const SITE = `http://127.0.0.1:${site.address().port}`;
@@ -47,10 +49,26 @@ const cli = (...args) => new Promise((res) => {
 });
 const ask = async (path) => { const r = await cli("ask", "--why", "시험", "--open", SITE + path, "--no-wait"); return { link: (r.out.match(/https?:\/\/\S+#k=\S+/) || [])[0], id: (r.out.match(/nod wait (\S+)/) || [])[1], out: r.out }; };
 
-const browser = process.env.PHONE_ENGINE === "webkit" ? await webkit.launch() : await chromium.launch({ executablePath: findBrowser() || undefined, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
+const browser = process.env.PHONE_ENGINE === "webkit" ? await webkit.launch() : await launchChrome();
 const newPhone = async (link) => { const p = await (await browser.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage(); await p.goto(link); return p; };
 const shown = (p, id, ms = 15000) => p.waitForSelector(`#${id}:not([hidden])`, { timeout: ms }).then(() => true, () => false);
-const login = async (p, pw) => { const i = p.locator("#card-fields input"); await i.nth(0).fill("me@example.com"); await i.nth(1).fill(pw); await p.click("#card-go"); };
+const live = async (p) => (await shown(p, "s-screen")) && (await until(() => p.isHidden("#shot-wait"), 15000));
+// On the site's own page, as a finger does it: a tap on the picture, then the phone's keyboard. What stands in a box
+// already is taken out first.
+const middle = (site, sel) => site.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { x: (r.x + r.width / 2) / innerWidth, y: (r.y + r.height / 2) / innerHeight }; });
+const spot = async (p, site, sel) => { const at = await middle(site, sel), i = await p.locator("#shot-img").boundingBox(), s = await p.locator("#shot").boundingBox(), x = i.x + at.x * i.width, y = i.y + at.y * i.height; return { x, y, s, in: x > s.x && x < s.x + s.width && y > s.y && y < s.y + s.height }; };
+const tap = async (p, site, sel) => {
+  await sleep(300);
+  let at = await spot(p, site, sel);
+  if (!at.in) { // moved into sight first, with one finger
+    const x = at.s.x + at.s.width / 2, y = at.s.y + at.s.height / 2;
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + x - at.x, y + y - at.y, { steps: 6 }); await p.mouse.up(); await sleep(300);
+    at = await spot(p, site, sel);
+  }
+  await p.touchscreen.tap(at.x, at.y); await sleep(400);
+};
+const write = async (p, site, sel, text) => { await tap(p, site, sel); for (let n = (await site.inputValue(sel)).length; n > 0; n--) await p.keyboard.press("Backspace"); await p.keyboard.type(text); return until(async () => (await site.inputValue(sel)) === text, 4000); };
+const login = async (p, site, pw) => { await write(p, site, "#em", "me@example.com"); await write(p, site, "#pw", pw); await tap(p, site, "button"); };
 
 try {
   await until(async () => (await cli("status")).code === 0, 30000);
@@ -63,11 +81,13 @@ try {
   for (const [path, text] of [["/alert", "비밀번호가 맞지 않습니다"], ["/line", "아이디 또는 비밀번호를 확인해 주세요"]]) {
     const a = await ask(path);
     const p = await newPhone(a.link);
-    await shown(p, "s-card");
-    await login(p, "wrong");
-    check(`${path}: 사이트의 오류 말이 휴대폰에 보임`, await until(async () => (await p.isVisible("#card-alert")) && (await p.textContent("#card-alert")).includes(text)));
-    check(`${path}: 다시 넣을 수 있고, 아이디는 남아 있음`, await until(async () => (await p.isEnabled("#card-go")) && (await p.inputValue("#card-fields input >> nth=0")) === "me@example.com"));
-    await login(p, "good");
+    await live(p);
+    await login(p, page(path), "wrong");
+    check(`${path}: 사이트의 오류 말이 휴대폰에 보임`, await until(async () => (await p.isVisible("#screen-alert")) && (await p.textContent("#screen-alert")).includes(text)));
+    await sleep(500);
+    check(`${path}: 그 말이 떠도 다시 넣을 칸이 가려지지 않음`, (await spot(p, page(path), "#em")).in && (await spot(p, page(path), "#pw")).in);
+    check(`${path}: 다시 넣을 수 있고, 아이디는 남아 있음`, (await write(p, page(path), "#pw", "good")) && (await page(path).inputValue("#em")) === "me@example.com");
+    await tap(p, page(path), "button");
     check(`${path}: 맞게 넣으면 저절로 끝남`, await shown(p, "s-done"));
     await p.context().close();
   }
@@ -76,8 +96,8 @@ try {
     const p = await newPhone(a.link);
     let asked = "";
     p.on("dialog", (d) => { asked = d.message(); d.dismiss(); });
-    await shown(p, "s-card");
-    await login(p, "x");
+    await live(p);
+    await login(p, page("/confirm"), "x");
     check("사이트의 확인 창을 휴대폰에서 묻고 답을 그대로 전함", await until(async () => asked.includes("기억할까요") && (await page("/confirm").title()) === "아니오"), asked);
     check("확인 창 뒤에도 저절로 끝남", await shown(p, "s-done"));
     await p.context().close();
@@ -85,31 +105,39 @@ try {
   {
     const a = await ask("/slow");
     const p = await newPhone(a.link);
-    await shown(p, "s-card");
-    await login(p, "x");
-    check("느린 로그인(6.5초)도 다음 단계(인증번호)로 저절로 넘어감", await until(async () => (await p.isVisible("#s-screen")) && (await p.isHidden("#shot-wait")) && (await page("/slow").locator("#c").count()) === 1, 11000));
+    await live(p);
+    await login(p, page("/slow"), "x");
+    let early = false;
+    const next = await until(async () => { early ||= await p.isVisible("#s-done"); return (await page("/slow").locator("#c").count()) === 1; }, 11000);
+    await sleep(1500);
+    check("느린 로그인(6.5초)도 다음 단계(인증번호)로 저절로 넘어감", next && !early && (await live(p)) && (await write(p, page("/slow"), "#c", "482913")));
     await p.context().close();
   }
   {
     const a = await ask("/opener");
     const p = await newPhone(a.link);
-    await shown(p, "s-card");
+    await live(p);
     await page("/opener").click("#go");
-    check("로그인 창이 따로 열리면 휴대폰이 그 창으로 옮겨 감", await until(async () => (await p.locator("#card-fields input[type=password]").count()) === 1));
-    await login(p, "x");
+    await until(() => p.isVisible("#keep")); // the login page has it, the page before has not
+    await live(p);
+    check("로그인 창이 따로 열리면 휴대폰이 그 창으로 옮겨 감", (await write(p, page("/popup"), "#em", "me@example.com")) && (await write(p, page("/popup"), "#pw", "x")));
+    await tap(p, page("/popup"), "button");
     check("그 창이 닫히면 원래 화면으로 돌아와 끝남", await shown(p, "s-done"));
     await p.context().close();
   }
   {
     const a = await ask("/plain");
     const p = await newPhone(a.link);
-    await shown(p, "s-card");
-    await page("/plain").goto(`http://localhost:${site.address().port}/plain`);
-    await login(p, "for-the-first-site");
+    await live(p);
+    await tap(p, page("/plain"), "#pw");
+    await page("/plain").goto(`http://localhost:${site.address().port}/focus`);
+    await p.keyboard.type("for-the-first-site");
     await sleep(1500);
     const moved = pb.contexts()[0].pages().find((x) => x.url().startsWith("http://localhost"));
     check("그사이 다른 사이트로 바뀌었으면 비밀번호를 넣지 않음", (await moved.inputValue("#pw")) === "");
-    check("바뀐 주소를 휴대폰에 보여 줌", await until(async () => (await p.textContent("#s-card .host")).startsWith("localhost")));
+    check("그 비밀번호의 일부도 새 사이트의 다른 칸에 없음", (await moved.inputValue("#em")) === "");
+    check("바뀐 주소를 휴대폰에 보여 줌", await until(async () => (await p.textContent("#s-screen .host")).startsWith("localhost") && (await p.isVisible("#screen-alert")) && /주소가 .*localhost.*바뀌었어요/.test(await p.textContent("#screen-alert"))));
+    check("주소를 보고 칸을 다시 누르면 새 사이트에도 넣을 수 있음", await write(p, moved, "#pw", "for-the-second-site"));
     await p.context().close();
   }
 
@@ -121,6 +149,7 @@ try {
     o.send = async (msg) => { const t = await K.seal(k, "p", o.conn, ++o.seq, msg); o.sent.push(t); ws.send(t); };
     ws.onclose = () => { o.closed = true; };
     ws.onmessage = async (m) => {
+      if (typeof m.data !== "string") return; // a picture
       const d = JSON.parse(m.data);
       if (d.t === "nonce") { o.conn = d.n; ws.send(JSON.stringify({ id: k.id, proof: await K.prove(k, d.n) })); return o.send({ op: "hello", device }); }
       if (d.t) return o.got.push(d);
@@ -132,8 +161,9 @@ try {
   const mine = "A".repeat(32), theirs = "B".repeat(32);
   const a = await ask("/plain");
   const one = await phoneWsRaw(a.link, mine);
-  await one.send({ op: "fill", values: { [one.got[0].fields[0].fid]: "recorded@example.com" }, host: one.got[0].host });
   const target = () => pb.contexts()[0].pages().filter((p) => p.url() === SITE + "/plain").at(-1);
+  await one.send({ op: "tap", i: 1, ...(await middle(target(), "#em")) });
+  await one.send({ op: "edit", s: "recorded@example.com" });
   check("(대조) 처음 보낸 메시지는 실제로 들어감", await until(async () => (await target().inputValue("#em")) === "recorded@example.com"));
   await target().evaluate(() => { document.getElementById("em").value = ""; });
   const two = await phoneWsRaw(a.link, mine); // the same phone again

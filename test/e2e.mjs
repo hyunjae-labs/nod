@@ -9,8 +9,8 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findBrowser } from "../src/browser.mjs";
 import { stopTunnel } from "../src/tunnel.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = mkdtempSync(join(tmpdir(), "nod-e2e-"));
@@ -71,31 +71,28 @@ try {
   waiter = cli(["wait", id, "--timeout", "120"]);
 
   // phone
-  browser = process.env.PHONE_ENGINE === "webkit" ? await webkit.launch() : await chromium.launch({ executablePath: findBrowser() || undefined, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
+  browser = process.env.PHONE_ENGINE === "webkit" ? await webkit.launch() : await launchChrome();
   const ctx = await browser.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined });
   phone = await ctx.newPage();
   const t1 = Date.now();
   await phone.goto(link);
-  await phone.waitForSelector("#s-card:not([hidden])", { timeout: 20000 });
+  const drawn = () => phone.waitForSelector("#s-screen:not([hidden])", { timeout: 20000 }).then(() => phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 }));
+  await drawn();
   timings.firstScreenMs = Date.now() - t1;
-  check("링크를 열면 로그인 카드가 뜸", true, `${timings.firstScreenMs} ms`);
-  check("카드에 실제 사이트 주소", (await phone.textContent("#s-card .host")).replace(/\u200b/g, "").startsWith("127.0.0.1"));
-  const labels = await phone.$$eval("#card-fields label", (ls) => ls.map((l) => l.textContent));
-  check("아이디·비밀번호 칸이 보임", labels.length === 2, labels.join(" / "));
-  check("비밀번호 칸은 가려지고 자동완성 힌트가 맞음", await phone.$eval("#card-fields input[type=password]", (i) => i.autocomplete === "current-password"));
-
-  // wrong password first: the card should stay and say so? (site gives no message here) -> fill right values
-  const inputs = await phone.$$("#card-fields input");
-  await inputs[0].fill("me@example.com");
-  await inputs[1].fill("pw-1234!");
+  check("링크를 열면 사이트의 로그인 화면이 바로 보임", true, `${timings.firstScreenMs} ms`);
+  check("실제 사이트 주소가 보임", (await phone.textContent("#s-screen .host")).replace(/\u200b/g, "").startsWith("127.0.0.1"));
+  const inside = await chromium.connectOverCDP(`http://127.0.0.1:${readFileSync(join(DIR, "browser-profile", "DevToolsActivePort"), "utf8").split("\n")[0].trim()}`); // the test looks inside; agents are refused while the user works
+  const site0 = inside.contexts()[0].pages().find((p) => p.url().startsWith(SITE));
+  const tapOn = async (sel) => { await sleep(300); const b = await site0.locator(sel).boundingBox(), w = await site0.evaluate(() => [innerWidth, innerHeight]), i = await phone.locator("#shot-img").boundingBox(); await phone.mouse.click(i.x + ((b.x + b.width / 2) / w[0]) * i.width, i.y + ((b.y + b.height / 2) / w[1]) * i.height); await sleep(400); };
+  await tapOn("#em"); await phone.keyboard.type("me@example.com");
+  await tapOn("#pw"); await phone.keyboard.type("pw-1234!"); await sleep(400);
+  check("아이디와 비밀번호가 그 칸에 들어감", (await site0.inputValue("#em")) + (await site0.inputValue("#pw")) === "me@example.compw-1234!");
   const t2 = Date.now();
-  await phone.click("#card-go");
-  await phone.waitForSelector("#s-screen:not([hidden])", { timeout: 20000 });
-  check("보안문자가 뜨면 화면 보기로 바뀜", true);
+  await tapOn("button"); await site0.waitForSelector("#cap", { timeout: 15000 }); await sleep(1200);
   check("쓰기 시작하면 주소창에서 열쇠가 지워짐", !phone.url().includes("#k="));
   await phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 });
-  timings.cardToScreenMs = Date.now() - t2;
-  check("휴대폰에 실제 화면이 옴", true, `${timings.cardToScreenMs} ms`);
+  timings.captchaMs = Date.now() - t2;
+  check("휴대폰에 실제 화면이 옴", true, `${timings.captchaMs} ms`);
   const ratio = await phone.$eval("#shot-img", (i) => { const r = i.getBoundingClientRect(); return { natural: i.width / i.height, shown: r.width / r.height }; });
   check("휴대폰 화면 사진의 가로세로 비율이 그대로", Math.abs(ratio.natural - ratio.shown) < 0.01, `원본 ${ratio.natural.toFixed(3)} / 보이는 ${ratio.shown.toFixed(3)}`);
 
@@ -165,7 +162,7 @@ try {
     check("터널이 죽으면 에이전트가 새 링크를 받음", r.code === 7 && fresh && !again.out.includes(fresh), `${timings.newAddressMs} ms`);
     const p2 = await (await browser.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage();
     await p2.goto(fresh);
-    check("새 링크가 실제로 열림", await p2.waitForSelector("#s-card:not([hidden])", { timeout: 20000 }).then(() => true, () => false));
+    check("새 링크가 실제로 열림", await p2.waitForSelector("#s-screen:not([hidden])", { timeout: 20000 }).then(() => true, () => false));
   }
 } catch (e) {
   try { const c = JSON.parse(readFileSync(join(DIR, "control.json"), "utf8")); const pr = await (await fetch(`http://127.0.0.1:${c.port}/api/cdp`, { headers: { authorization: "Bearer " + c.token } })).json(); console.log("tabs:", (await (await fetch(`http://127.0.0.1:${pr.port}/json/list`)).json()).map((t) => t.type + " " + t.url + " " + t.title)); } catch (x) { console.log("tabs?", x.message); }

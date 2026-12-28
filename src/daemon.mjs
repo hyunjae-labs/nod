@@ -15,9 +15,9 @@ import { Bridge } from "./bridge.mjs";
 import { OTHERS, OtherBrowser, toolOf } from "./others.mjs";
 import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
-import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS, LOGIN_JS, AIM_JS, ROOM_JS } from "./page.mjs";
+import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS, LOGIN_JS, AIM_JS, ROOM_JS, KEY_JS } from "./page.mjs";
 
-export const VERSION = "2.8.1";
+export const VERSION = "2.8.2";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -199,7 +199,7 @@ function onDialog(s, cdp, d) {
   if (d.type === "alert") {
     cdp.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
     if (text && s.keep && s.login?.pass && FAILED.test(text)) refused(s);
-    if (text) { s.said = text; s.away = true; push(s, { t: "notice", text, calm: news(text) }).catch(() => {}); }
+    if (text) { s.said = text; push(s, { t: "notice", text, calm: news(text) }).catch(() => {}); }
     return;
   }
   // Aside says yes to a site's question by itself, at once: the person at least gets to know what was asked.
@@ -275,7 +275,7 @@ async function readPage(t) {
     try { return await t.eval(STATE_JS, 3000); } catch (e) { if (!/^EVAL/.test(e.message)) throw e; await sleep(150); }
   }
   const at = await t.eval(`({ url: location.href, host: location.host, secure: location.protocol === "https:", ready: document.readyState === "complete", since: performance.timeOrigin })`, 3000);
-  return { ...at, title: "", step: "screen", hard: true, fields: [], told: "", login: null, alerts: [], approve: false, asks: 2, rich: true, blocked: false, others: [], auto: false, pending: false, few: false, words: [], size: 0 };
+  return { ...at, title: "", step: "screen", hard: true, fields: [], login: null, alerts: [], approve: false, asks: 2, rich: true, blocked: false, others: [], auto: false, pending: false, few: false, words: [], size: 0 };
 }
 
 async function readState(s) {
@@ -292,43 +292,33 @@ async function readState(s) {
   st.empty = !st.asks && (st.step === "none" || (st.step === "screen" && st.few && s.acted && !st.hard && !st.approve && !st.blocked));
   if (st.approve) s.had = s.acted = true; // the person acts in another app; what follows is watched for
   if (!st.empty) s.unsure = false;
-  st.card = !!s.forcedScreen && /^(login|form)$/.test(st.step); // the way back to nod's own fields
   if (s.forcedScreen || (st.empty && (s.unsure || !(s.had && s.acted)))) st.step = "screen";
   // Which step this is: the same as long as one of its boxes is there. A box covered for a moment by a list, or a
   // CAPTCHA that is solved, makes no new one.
-  const boxes = st.fields.filter((f) => f.kind !== "captcha"), ids = boxes.map((f) => f.fid + f.kind), page = st.since + "|" + st.url.split("#")[0], h = s.here;
+  const boxes = st.fields.filter((f) => f.kind !== "captcha"), ids = boxes.map((f) => f.fid + f.kind), page = st.since + "|" + st.url.split("#")[0] + (st.pad ? "|pad" : ""), h = s.here;
   if (h && h.page === page && (h.hard || !st.hard) && (ids.length || h.ids.size ? ids.some((i) => h.ids.has(i)) : h.hard === st.hard)) { ids.forEach((i) => h.ids.add(i)); h.hard = st.hard; }
-  else s.here = { n: (h?.n || 0) + 1, page, hard: st.hard, ids: new Set(ids), at: Date.now() };
-  // Shown as the site shows it, it stays that way: what is typed there changes nothing. A page still being put together
-  // may change its mind, until the person touches it; and a card that made room for a check comes back after it.
-  const mine = ids.map((i) => st.since + "|" + i);
-  if (st.step === "screen" && !s.forcedScreen) { if (s.here.touched || Date.now() - s.here.at > 3000) mine.filter((i) => s.here.touched || !s.carded?.has(i)).forEach((i) => (s.asIs ||= new Set()).add(i)); }
-  else if (mine.some((i) => s.asIs?.has(i))) st.step = "screen";
+  else s.here = { n: (h?.n || 0) + 1, page, hard: st.hard, ids: new Set(ids) };
   // Words that were there before anything was sent on this step are no complaint about it. No box at all: the site is
   // working on what was sent, the step may well come back.
   const plain = (t) => t.replace(/\d+/g, "#"); // the time that is left counts down in it
-  // The site is working on what was sent and has locked a box or two meanwhile: still the same step. Not when one of
-  // them was covered all along.
-  st.held = !!s.filled && s.filled === s.here.n && st.pending && !s.covered && Date.now() - s.actedAt < 12000;
-  s.pending = st.pending;
-  const ask = !st.held && ["password", "otp"].find((k) => boxes.some((f) => f.kind === k)) || (!st.held && boxes.map((f) => f.kind + f.label).join("|"));
-  if (ask && !st.few && s.asked !== st.host + ask) { if (s.asked) s.filled = false; s.asked = st.host + ask; s.sentHere = false; } // another step: what was sent before is over
+  const ask = ["password", "otp"].find((k) => boxes.some((f) => f.kind === k)) || boxes.map((f) => f.kind + f.label).join("|");
+  if (ask && !st.few && s.asked !== st.host + ask) { s.asked = st.host + ask; s.sentHere = false; } // another step: what was sent before is over
   const news = st.alerts.map((a) => plain(a.t));
   // Sent back to the login because the code was wrong: that is said on the next step, and is a complaint there too.
   if (ask && !s.sentHere) { s.calmWords = st.alerts.filter((a) => !(s.acted && FAILED.test(a.t))).map((a) => plain(a.t)); s.calmOn = st.since; }
   // Taken away and said again: said about what was sent now.
   else if (ask && s.calmOn === st.since) s.calmWords = s.calmWords.filter((w) => news.includes(w));
-  const fresh = ask && st.alerts.find((a) => !s.calmWords?.includes(plain(a.t)) && a.t !== st.told);
+  const fresh = ask && st.alerts.find((a) => !s.calmWords?.includes(plain(a.t)));
   st.calm = !fresh || (SENT.test(fresh.t) && !FAILED.test(fresh.t));
   st.alert = (fresh || st.alerts.find((a) => a.seen && !a.soft))?.t || "";
-  // A complaint that fades away by itself stays on the card until the person has sent something again.
+  // A complaint that fades away by itself stays on the phone until the person has done something again.
   if (!st.calm) s.bad = { n: s.here.n, at: s.actedAt, t: st.alert };
-  else if (st.step !== "screen" && s.bad?.n === s.here.n && s.bad.at === s.actedAt) { st.alert = s.bad.t; st.calm = false; }
+  else if (s.bad?.n === s.here.n && s.bad.at === s.actedAt) { st.alert = s.bad.t; st.calm = false; }
   s.kinds = Object.fromEntries(st.fields.map((f) => [f.fid, f]));
   s.login = st.login && { ...st.login, url: st.url };
   s.words = saidOn(st);
   firstLook(s, st);
-  st.sig = JSON.stringify([st.url, st.step, st.empty, plain(st.alert), st.calm, plain(st.told || ""), !!st.login?.pass, st.approve, st.blocked, st.fields.map((f) => [f.fid, f.label, f.kind]), !!s.unsure, st.card]);
+  st.sig = JSON.stringify([st.url, st.step, st.empty, plain(st.alert), st.calm, !!st.login?.pass, st.approve, st.blocked, st.fields.map((f) => [f.fid, f.label, f.kind]), !!s.unsure, !!st.pad]);
   return st;
 }
 
@@ -339,10 +329,9 @@ const news = (t) => SENT.test(t) && !FAILED.test(t); // "we have sent the code":
 
 async function show(s, st, extra = {}) {
   s.site = { url: st.url, host: st.host, title: st.title };
-  s.step = st.step;
   s.shown = st.sig;
-  const { sig, empty, ready, url, pending, held, proof, few, words, size: _, auto, hard, since, alerts, asks, rich, login, ...view } = st;
-  // "Sign in automatically next time" stands under the card and under the site's own login page alike. As the person
+  const { sig, empty, step, fields, ready, url, pending, proof, few, words, size: _, auto, hard, since, alerts, asks, rich, login, ...view } = st;
+  // "Sign in automatically next time" stands under the site's login page. As the person
   // left it, or else as it is kept already. Not beside a CAPTCHA or a choice to make: they want the person each time.
   const site = login?.pass && !login.choose && !hard && !st.fields.some((f) => f.kind === "captcha") ? siteOf(url) : null;
   if (site && s.keepSite !== site) { s.keepOn = await vault.get(site).then((i) => !!i, () => null); s.keepSite = site; }
@@ -353,24 +342,20 @@ async function show(s, st, extra = {}) {
   if (page !== s.pageShown) { s.pageShown = page; s.pageNo = (s.pageNo || 0) + 1; } // another page: seen whole again
   const moved = s.hostShown && s.hostShown !== st.host ? st.host : "";
   s.hostShown = st.host;
-  const screen = st.step === "screen";
-  if (!screen) st.fields.forEach((f) => (s.carded ||= new Set()).add(since + "|" + f.fid + f.kind));
   // A new step (or a phone that just joined): the part of the page with the work is enlarged, once. The rest is up to
   // the fingers; a phone that was only cut off for a moment knows the number and leaves its picture as it is.
-  if (screen && s.phone.aimedAt !== s.here.n) {
+  if (s.phone.aimedAt !== s.here.n) {
     view.part = await aim(s, st.since);
     if (s.aimKey !== s.here.n) { s.aimKey = s.here.n; s.aim = (s.aim || 0) + 1; }
     s.phone.aimedAt = s.here.n;
   }
   view.aim = s.aim;
-  if (!screen) await stopLive(s);
-  view.back = !!(await earlier(s)) && screen;
+  view.back = !!(await earlier(s));
   // The site's own window with a message is closed at once, so it is not on the picture: said beside it.
-  await push(s, { t: "state", ...view, page: s.pageNo, moved, alert: s.said || st.alert, calm: s.said ? news(s.said) : st.calm, ...(s.said && screen ? { note: s.said } : {}), ...extra });
+  await push(s, { t: "state", ...view, page: s.pageNo, moved, alert: s.said || st.alert, calm: s.said ? news(s.said) : st.calm, ...(s.said ? { note: s.said } : {}), ...extra });
   s.said = "";
-  s.waits = false;
   // Only then the pictures: the phone covers the picture when it hears of the step, and a still page sends just one.
-  if (screen) await startLive(s);
+  await startLive(s);
   if (s.live) await places(s);
 }
 
@@ -500,7 +485,7 @@ function watch(s) {
   s.watching = true;
   s.watch = setInterval(() => {
     if (s.looking || s.dialog || s.busy || s.done) return; // goes on without the phone: it is in another app for the approval
-    if (Date.now() - (s.actedAt || 0) > (s.filled ? 20000 : 8000) && Date.now() - (s.lookedAt || 0) < 2000) return;
+    if (Date.now() - (s.actedAt || 0) > 8000 && Date.now() - (s.lookedAt || 0) < 2000) return;
     s.looking = true;
     s.lookedAt = Date.now();
     look(s).catch((e) => log("look failed: " + e.message)).finally(() => { s.looking = false; });
@@ -508,7 +493,7 @@ function watch(s) {
   s.watch.unref?.();
 }
 
-function acted(s) { s.said = ""; s.shut = false; s.sentHere = s.acted = true; s.unsure = false; s.back0 = false; s.actedAt = Date.now(); s.told = s.away = false; s.same = 0; s.lastSig = null; }
+function acted(s) { s.said = ""; s.shut = false; s.sentHere = s.acted = true; s.unsure = false; s.back0 = false; s.actedAt = Date.now(); s.same = 0; s.lastSig = null; }
 
 const LOOK = "화면을 보고, 다 됐으면 '다 했어요'를 눌러 주세요. 할 일이 남았으면 이어서 하면 돼요.";
 async function look(s) {
@@ -531,7 +516,7 @@ async function look(s) {
     return reopen(s);
   }
   if (s.live && Date.now() - s.lastFrame >= 4000) film(s, s.cdp).catch(() => {});
-  if (st.sig !== s.lastSig) { if (st.sig !== s.shown) s.away = true; s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
+  if (st.sig !== s.lastSig) { s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
   s.same++;
   const since = Date.now() - (s.actedAt || 0);
   // The site asks for that very login again and says that something was wrong, or still asks for it seconds later: it did
@@ -558,19 +543,10 @@ async function look(s) {
     return;
   }
   if (s.live) await places(s);
-  if (st.held) return;
-  if (st.sig !== s.shown || (s.waits && !s.filled)) return show(s, st); // the same card again, after another step in between: it still says "checking"
+  if (st.sig !== s.shown) return show(s, st);
   // By all signs the login went through, but there are boxes on the page, or it seems to ask for something: the person
   // says whether that was all.
   if (s.acted && st.proof && st.step === "screen" && !st.hard && !st.approve && !st.blocked && !s.said && !st.alert && s.hinted !== s.here.n) { s.hinted = s.here.n; return show(s, st, { calm: true, note: LOOK }); }
-  // Sent, and seconds later the page still asks for the same thing without saying why.
-  // Before that when the site has moved and is back with a complaint; later when its answer is still on the way.
-  if (s.filled && !s.told && ((s.away && (s.said || (st.alert && !st.calm))) || (since > 4000 && (since > 12000 || ((!st.pending || s.covered) && s.cdp.quiet(400)))))) {
-    s.told = true;
-    s.filled = false;
-    if (st.step === "screen" && !s.said) return; // the page itself is on the phone, with all there is to say about it
-    return show(s, st, s.said || st.alert ? {} : { calm: false, note: "아직 다음 화면으로 넘어가지 않았어요. 넣은 내용이 맞는지 확인하고 다시 해 주세요." });
-  }
 }
 
 // "Log in with ..." often opens its own window. Follow the window this tab opened, and come back when it closes.
@@ -641,7 +617,7 @@ async function lost(s) {
 const reopen = (s) => { s.reopening = true; return openAnew(s).finally(() => { s.reopening = false; }); };
 async function openAnew(s) {
   log("tab not answering; reopening it");
-  const url = s.site?.url, before = s.step;
+  const url = s.site?.url, before = s.asked;
   if (!isWeb(url)) return;
   s.cdp?.close();
   s.cdp = null;
@@ -656,10 +632,10 @@ async function openAnew(s) {
   let st = null;
   for (let i = 0; i < 25 && !(st?.ready && st.url !== "about:blank"); i++) { await sleep(300); st = await readState(s).catch(() => null); }
   if (!st) return;
-  await show(s, st, { calm: true, note: before !== st.step ? "화면이 멈춰서 같은 페이지를 새로 열었어요. 하던 단계가 처음으로 돌아갔어요. 다시 해 주세요." : "화면이 멈춰서 같은 페이지를 새로 열었어요. 넣던 내용이 있으면 다시 넣어 주세요." });
+  await show(s, st, { calm: true, note: before !== s.asked ? "화면이 멈춰서 같은 페이지를 새로 열었어요. 하던 단계가 처음으로 돌아갔어요. 다시 해 주세요." : "화면이 멈춰서 같은 페이지를 새로 열었어요. 넣던 내용이 있으면 다시 넣어 주세요." });
 }
 
-// ---- live screen (CAPTCHA, keypads, anything a card cannot do) -------------------------------------------------
+// ---- live screen (all that a person does is done here) -------------------------------------------------
 async function startLive(s) {
   if (s.live && s.cdp && !s.cdp.closed) { if (!s.phone?.lastShot) await film(s, s.cdp); return; } // a phone that just joined
   const t = await tabOf(s);
@@ -700,7 +676,7 @@ async function mouse(t, x, y) {
     await t.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
 }
 
-const KEYS = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowRight: 39 };
+const KEYS = { Enter: 13, Backspace: 8, Tab: 9, Escape: 27, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46 };
 async function key(t, k) {
   const code = Object.hasOwn(KEYS, k) ? KEYS[k] : 0;
   if (!code) return;
@@ -708,6 +684,15 @@ async function key(t, k) {
   await t.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...base });
   if (k === "Enter") await t.send("Input.dispatchKeyEvent", { type: "char", ...base, text: "\r" });
   await t.send("Input.dispatchKeyEvent", { type: "keyUp", ...base });
+}
+// A key the person pressed, in the box they are in; see KEY_JS. Home, End and "All" are done without one: on a Mac those
+// keys scroll the page.
+async function pressKey(s, t, k) {
+  const known = Object.hasOwn(KEYS, k), at = s.picked?.t || t, look = (before) => at.eval(KEY_JS(k, before), 1000, s.picked?.frameId).catch(() => null);
+  if (!known && !/^(Home|End|All)$/.test(k)) return;
+  await look(true);
+  if (known) await key(t, k);
+  if (k !== "Tab" && k !== "Escape") await look(false);
 }
 // What is under a point, looking through frames: { t, frameId, info } where t and frameId say where to run code.
 async function hit(s, t, x, y, keep = true) {
@@ -746,7 +731,7 @@ const unit = (n) => Math.min(1, Math.max(0, Number(n) || 0));
 
 // Types into the page's boxes and sends the form. Nothing is typed unless every field is still the one that was seen,
 // and each is checked again right before its text goes in. false: the page changed. Never logged.
-async function typeIn(s, t, list, host, sent = () => {}) {
+async function typeIn(s, t, list, host) {
   const focus = (f) => t.eval(FOCUS_JS(f.fid, host, f.kind), 5000);
   for (const [f] of list) if ((await focus(f)).no) return false;
   s.typedHost = host;
@@ -757,7 +742,6 @@ async function typeIn(s, t, list, host, sent = () => {}) {
     if ((await focus(f)).no) return false;
     await t.send("Input.insertText", { text: v });
   }
-  await sent();
   const last = list.at(-1)[0];
   const b = await t.eval(SUBMIT_JS(last.fid, last.kind), 5000).catch(() => null);
   if (b) await mouse(t, b.x, b.y);
@@ -765,7 +749,7 @@ async function typeIn(s, t, list, host, sent = () => {}) {
   return true;
 }
 
-// What the person sends off, from the card or on the site's own page, and whether nod may keep it ("sign in automatically
+// What the person sends off, and whether nod may keep it ("sign in automatically
 // next time"; null: they were not asked). Held in memory until the login is through.
 function remember(s, url, user, pass, on) {
   const site = siteOf(url);
@@ -802,33 +786,26 @@ async function pressing(s, t, info) {
   s.shut = CANCEL.test(info.word || "");
 }
 
+// What is typed is meant for the site the phone showed when the box was tapped. The page may have gone to another one
+// since, with the cursor in a box there: nothing goes in before the person, who sees the new address, has tapped again.
+// Asked of the browser, not of the page: it answers also while the page is busy.
+async function sameSite(s, t, m) {
+  s.typeHost ??= String(m.host ?? s.hostShown ?? "");
+  const h = await t.send("Page.getNavigationHistory", {}, 3000);
+  let host = "";
+  try { host = new URL(h.entries[h.currentIndex].url).host; } catch {}
+  if (host === s.typeHost) return true;
+  await push(s, { t: "focus", field: false });
+  return false;
+}
+
 async function handle(s, m) {
   const t = await tabOf(s);
   switch (m.op) {
-    case "fill": {
-      // Values come from the phone's card.
-      const list = Object.entries(m.values || {}).filter(([f]) => s.kinds?.[f]).map(([f, v]) => [s.kinds[f], String(v).slice(0, 1000)]);
-      const refuse = async () => {
-        s.shown = null; s.lastSig = null; s.lookedAt = 0; s.actedAt = Date.now();
-        await push(s, { t: "redo" });
-        const st = await readState(s).catch(() => null);
-        if (st && st.step !== "none") await show(s, st, { calm: false, note: "화면이 바뀌어서 아무것도 넣지 않았어요. 다시 확인하고 넣어 주세요." });
-      };
-      if (!list.length || list.length !== Object.keys(m.values || {}).length) return refuse();
-      const before = s.site, of = (k) => list.find(([f]) => f.kind === k)?.[1], user = of("username") || list.find(([f]) => f.kind === "text" && !f.secret)?.[1] || "";
-      if (!(await typeIn(s, t, list, m.host, () => { s.covered = s.pending; acted(s); s.filled = s.here?.n || 1; s.waits = true; if (before?.host === m.host) remember(s, before.url, user, of("password") ?? null, s.keepOn === null ? null : m.keep === true); return push(s, { t: "got" }); }))) return refuse();
-      return;
-    }
     case "keep":
       s.keepOn = m.on === true;
       if (s.keep) s.keep.on = s.keepOn; // on its way already
       return;
-    case "screen":
-      s.forcedScreen = true;
-      return show(s, await readState(s));
-    case "card":
-      s.forcedScreen = false;
-      return show(s, await readState(s));
     case "back": {
       const e = s.live && (await earlier(s));
       if (!e) return;
@@ -840,6 +817,7 @@ async function handle(s, m) {
       if (!s.live) return;
       const [x, y] = point(s, m), h = await hit(s, t, x, y);
       s.picked = h;
+      s.typeHost = String(m.host ?? s.hostShown ?? "");
       if (!h.info.text) enter(s); // a button, a link, a key of a keypad drawn on the page
       // A list or a calendar opens as a window of the computer, which the phone cannot see: use the phone's own.
       if (h.info.kind === "select" || h.info.kind === "date") return push(s, { t: "pick", ...h.info });
@@ -898,7 +876,15 @@ async function handle(s, m) {
       if (!s.live) return;
       touched(s);
       s.said = "";
-      for (let i = Math.min(200, Number(m.del) || 0); i > 0; i--) await key(t, "Backspace");
+      if (!(await sameSite(s, t, m))) return;
+      if (m.blind) { // typed without a tap before: into the box that has the cursor on the page, if there is one
+        s.picked = null;
+        const f = await t.eval(FOCUSED_JS, 3000).catch(() => ({ field: false }));
+        s.cell = f.cell;
+        await push(s, { t: "focus", ...f });
+        if (!f.field) return;
+      }
+      for (let i = Math.min(200, Number(m.del) || 0); i > 0; i--) await pressKey(s, t, "Backspace");
       // Letters and digits as key presses: boxes that move on to the next one often listen for keys, not for text.
       if (/^[!-~]{1,12}$/.test(m.s || "")) {
         const whole = m.s.length > 3 && (s.cell || /^\d{4,8}$/.test(m.s)); // at once: the cursor needs a moment to move on
@@ -913,9 +899,10 @@ async function handle(s, m) {
     case "file":
       return upload(s, m);
     case "key":
+      if (!s.live || !(await sameSite(s, t, m))) return;
       if (m.k === "Enter") { await noteLogin(s, t); acted(s); }
-      if (s.live) await key(t, m.k);
-      return;
+      touched(s);
+      return pressKey(s, t, String(m.k));
     case "scroll":
       if (s.live) await t.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: s.real.width / 2, y: s.real.height / 2, deltaX: 0, deltaY: Math.max(-2000, Math.min(2000, Number(m.dy) || 0)) });
       return;
@@ -1087,7 +1074,7 @@ function onPhone(conn) {
     if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return pumpFrames(s, conn); }
     if (msg.op === "away") { conn.away = msg.on === true; return; }
     if (msg.op !== "view" && !(s.used && s.device === conn.device)) { own(s, conn); s.used = true; saveSessions(); }
-    if (/^(fill|pick|file|back|done)$/.test(msg.op) || (msg.op === "edit" && msg.s) || (msg.op === "key" && msg.k === "Enter")) enter(s);
+    if (/^(pick|file|back|done)$/.test(msg.op) || (msg.op === "edit" && msg.s) || (msg.op === "key" && msg.k === "Enter")) enter(s);
     if (!alive(s)) return finish(s, "expired");
     s.last = Date.now();
     s.busy = true;
@@ -1283,8 +1270,8 @@ async function api(req, res, url) {
       if (got === "gone") { mine.cdp?.close(); return json(res, 200, { status: popup ? "closed" : "failed", reason: "tab-closed", worked: !!mine.acted, from: popup, at: b.at, tab: { id: tab.id, url: tab.url, title: tab.title } }); }
       if (!mine.dialog) { mine.cdp?.close(); mine.cdp = null; }
     }
-    for (let i = 0; tunnel && !tunnel.ready && i < 60 && tunnel.lastError !== "rate-limited"; i++) await sleep(500);
-    const base0 = !tunnel ? `http://127.0.0.1:${phonePort}` : tunnel.ready ? tunnel.url : (await useBackup()) || ((await waitTunnel(tunnel.lastError === "rate-limited" ? 0 : 30000)) ? tunnel.url : null);
+    for (let i = 0; tunnel && !tunnel.ready && i < 30 && tunnel.lastError !== "rate-limited"; i++) await sleep(500);
+    const base0 = !tunnel ? `http://127.0.0.1:${phonePort}` : tunnel.ready ? tunnel.url : (await useBackup()) || ((await waitTunnel(tunnel.lastError === "rate-limited" ? 0 : 45000)) ? tunnel.url : null);
     if (!base0) return json(res, 503, { error: tunnel.lastError === "rate-limited" ? "tunnel-rate-limited" : "no-tunnel" });
     // One link per tab: asking again for a tab that is still handed over gives the same link, or a new one when the
     // window that used it is gone.
@@ -1326,7 +1313,7 @@ async function api(req, res, url) {
 // ---- the phone's server ----------------------------------------------------------------------------------------
 let phonePort = 0, PHONE_HTML = "";
 // Only names that can be ours: stops another site's name from being pointed at this port.
-const goodHost = (h) => /^[a-z0-9-]+\.trycloudflare\.com$/i.test(h || "") || ((backup || opening) && (backup ? h === new URL(backup).host : /^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:8443$/i.test(h || ""))) || h === `127.0.0.1:${phonePort}` || h === `localhost:${phonePort}`;
+const goodHost = (h) => /^[a-z0-9-]+\.trycloudflare\.com$/i.test(h || "") || ((backup || opening) && (backup ? h === new URL(backup).host : /^[a-z0-9-]+\.[a-z0-9-]+\.ts\.net:844[3-6]$/i.test(h || ""))) || h === `127.0.0.1:${phonePort}` || h === `localhost:${phonePort}`;
 const pathOf = (req) => String(req.url).split(/[?#]/)[0];
 
 const phoneServer = createServer((req, res) => {

@@ -8,9 +8,9 @@ import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findBrowser } from "../src/browser.mjs";
 import { stopTunnel } from "../src/tunnel.mjs";
 import { K } from "../src/keys.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = mkdtempSync(join(tmpdir(), "nod-rel-"));
@@ -18,10 +18,13 @@ const results = [], timings = {};
 const check = (name, ok, extra = "") => { results.push([name, !!ok]); console.log(`${ok ? "PASS" : "FAIL"} ${name}${extra ? " · " + extra : ""}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const PAGE = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>시험</title>
-<body style="margin:0;padding:24px;font:16px sans-serif"><form onsubmit="event.preventDefault()"><label for=em>아이디</label><input id=em type=email><label for=pw>비밀번호</label><input id=pw type=password><button>로그인</button></form>`;
+const html = (form) => `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><title>시험</title>
+<body style="margin:0;padding:24px;font:16px sans-serif">${form}`;
+const PAGE = html(`<form onsubmit="event.preventDefault()"><label for=em>아이디</label><input id=em type=email><label for=pw>비밀번호</label><input id=pw type=password><button>로그인</button></form>`);
+// The password only comes after the id, at the same address: opened anew, it begins at the id again.
+const STEPS = html(`<form onsubmit="event.preventDefault();a.hidden=true;b.hidden=false"><p id=a><label for=em>아이디</label><input id=em type=email></p><p id=b hidden><label for=pw>비밀번호</label><input id=pw type=password></p><button>로그인</button></form>`);
 const hits = [], asked = (u) => hits.filter((x) => u.endsWith(x)).length;
-const site = createServer((q, r) => { hits.push(q.url); r.setHeader("content-type", "text/html; charset=utf-8"); r.end(PAGE); });
+const site = createServer((q, r) => { hits.push(q.url); r.setHeader("content-type", "text/html; charset=utf-8"); r.end(q.url === "/steps" ? STEPS : PAGE); });
 await new Promise((r) => site.listen(0, "127.0.0.1", r));
 const SITE = `http://127.0.0.1:${site.address().port}/`;
 
@@ -40,8 +43,16 @@ const linkOf = (out) => (out.match(/https?:\/\/\S+#k=\S+/) || [])[0];
 
 startDaemon();
 await up();
-const browser = process.env.PHONE_ENGINE === "webkit" ? await webkit.launch() : await chromium.launch({ executablePath: findBrowser() || undefined, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
+const browser = process.env.PHONE_ENGINE === "webkit" ? await webkit.launch() : await launchChrome();
+const drawn = (p, ms = 15000) => p.waitForSelector("#s-screen:not([hidden])", { timeout: ms }).then(() => p.waitForSelector("#shot-wait", { state: "hidden", timeout: 15000 })).then(() => true, () => false);
 const newPhone = async () => (await browser.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage();
+// On the site's own page, as a finger does it: a tap on the picture, then the phone's keyboard. The test looks inside by
+// itself; agents are refused while the user works.
+let pb;
+const inside = async () => { pb = await chromium.connectOverCDP(`http://127.0.0.1:${readFileSync(join(DIR, "browser-profile", "DevToolsActivePort"), "utf8").split("\n")[0].trim()}`); };
+const tab = (url = SITE) => pb.contexts()[0].pages().filter((p) => p.url() === url).at(-1);
+const tap = async (p, page, sel) => { await sleep(300); const [x, y] = await page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return [(r.x + r.width / 2) / innerWidth, (r.y + r.height / 2) / innerHeight]; }), i = await p.locator("#shot-img").boundingBox(); await p.touchscreen.tap(i.x + x * i.width, i.y + y * i.height); await sleep(400); };
+const write = async (p, page, sel, text) => { await tap(p, page, sel); await p.keyboard.type(text); for (let i = 0; i < 30; i++) { if ((await page.inputValue(sel)) === text) return true; await sleep(100); } return false; };
 try {
   // 1. a link-preview bot fetches the link first (no script, no key: the part after # is never sent)
   let ask = await cli(["ask", "--why", "시험", "--open", SITE, "--no-wait"]);
@@ -51,8 +62,8 @@ try {
   check("미리보기 봇은 열쇠를 못 받고 링크를 쓰지 못함", bot.ok && !botBody.includes(link.split("#k=")[1]));
   const phone = await newPhone();
   await phone.goto(link);
-  await phone.waitForSelector("#s-card:not([hidden])", { timeout: 15000 });
-  check("봇이 먼저 열어 봐도 사람은 그대로 열림", true);
+  check("봇이 먼저 열어 봐도 사람은 그대로 열림", await drawn(phone));
+  await inside();
 
   // 2. the phone drops off for a while (another app, a tunnel blip) and comes back
   await phone.context().setOffline(true);
@@ -60,40 +71,50 @@ try {
   await sleep(4000);
   const t0 = Date.now();
   await phone.context().setOffline(false);
-  await phone.waitForSelector("#s-card:not([hidden])", { timeout: 20000 });
+  const back = await drawn(phone, 20000);
   timings.backOnlineMs = Date.now() - t0;
-  check("휴대폰이 끊겼다 돌아와도 이어짐", true, `${timings.backOnlineMs} ms`);
+  check("휴대폰이 끊겼다 돌아와도 이어짐", back && (await write(phone, tab(), "#em", "me@example.com")), `${timings.backOnlineMs} ms`);
 
-  // 3. the daemon restarts (an update) while the phone is on the card
-  await phone.fill("#card-fields input >> nth=0", "me@example.com");
+  // 3. the daemon restarts (an update) while the phone is on the page
   daemon.kill();
   await sleep(1200);
   check("상주 프로그램이 꺼지면 '잠깐 끊겼어요'", await phone.waitForSelector("#s-lost:not([hidden])", { timeout: 8000 }).then(() => true, () => false));
   const t1 = Date.now();
   startDaemon();
-  await phone.waitForSelector("#s-card:not([hidden])", { timeout: 30000 });
+  const again = await drawn(phone, 30000);
   timings.reconnectAfterRestartMs = Date.now() - t1;
-  check("다시 켜지면 저절로 다시 붙음(같은 링크)", true, `${timings.reconnectAfterRestartMs} ms`);
-  check("다시 붙어도 쓰던 내용이 그대로", (await phone.inputValue("#card-fields input >> nth=0")) === "me@example.com");
+  check("다시 켜지면 저절로 다시 붙음(같은 링크)", again, `${timings.reconnectAfterRestartMs} ms`);
+  await inside(); // the browser is the same one, its address is not
+  check("다시 붙어도 쓰던 내용이 그대로 있고, 이어서 칠 수 있음", (await tab().inputValue("#em")) === "me@example.com" && (await write(phone, tab(), "#pw", "pw-1")));
   await phone.reload();
-  await phone.waitForSelector("#s-card:not([hidden])", { timeout: 15000 });
-  check("새로고침해도 같은 링크로 이어짐", true);
+  check("새로고침해도 같은 링크로 이어짐", await drawn(phone));
 
   // 4. the tab stops drawing: block its renderer; the phone must be moved to a fresh tab on the same page
-  await phone.click("#card-screen");
-  await phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 });
-  const port = readFileSync(join(DIR, "browser-profile", "DevToolsActivePort"), "utf8").split("\n")[0].trim();
-  const pb = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  const sitePage = pb.contexts()[0].pages().find((p) => p.url().startsWith(SITE));
-  sitePage.evaluate(() => { setTimeout(() => { for (;;) {} }, 50); }).catch(() => {});
+  const freeze = (page) => { page.evaluate(() => { setTimeout(() => { for (;;) {} }, 50); }).catch(() => {}); };
+  const reopened = (p) => p.waitForFunction(() => /새로 열었어요/.test(document.body.innerText), null, { timeout: 40000 }).then(() => true, () => false);
+  const stuck = tab();
+  freeze(stuck);
   const t2 = Date.now();
   const told = await phone.waitForFunction(() => /다시 불러오고 있어요/.test(document.body.innerText), null, { timeout: 12000 }).then(() => true, () => false);
   timings.stallNoticeMs = Date.now() - t2;
   check("멈춘 동안 휴대폰에 '다시 불러오고 있어요'가 보임", told, `${timings.stallNoticeMs} ms`);
-  const moved = await phone.waitForFunction(() => /새로 열었어요/.test(document.body.innerText), null, { timeout: 40000 }).then(() => true, () => false);
-  check("단계가 처음으로 돌아갔으면 그 사실을 알림", /처음으로 돌아갔어요/.test(await phone.innerText("body")));
+  const moved = await reopened(phone);
   timings.stalledTabRecoveryMs = Date.now() - t2;
-  check("멈춘 탭은 같은 주소의 새 탭으로 바꿔 이어감", moved, `${timings.stalledTabRecoveryMs} ms`);
+  check("같은 단계면 넣던 내용을 다시 넣으라고 알림", /다시 넣어 주세요/.test(await phone.innerText("body")) && !/처음으로 돌아갔어요/.test(await phone.innerText("body")));
+  check("멈춘 탭은 같은 주소의 새 탭으로 바꿔 이어감", moved && tab() !== stuck && (await drawn(phone)) && (await write(phone, tab(), "#em", "me@example.com")), `${timings.stalledTabRecoveryMs} ms`);
+  await phone.context().close();
+  ask = await cli(["ask", "--why", "두 단계 시험", "--open", SITE + "steps", "--no-wait"]);
+  const p0 = await newPhone();
+  await p0.goto(linkOf(ask.out));
+  await drawn(p0);
+  const two = tab(SITE + "steps");
+  await write(p0, two, "#em", "me@example.com");
+  await tap(p0, two, "button");
+  await write(p0, two, "#pw", "pw-1");
+  await sleep(1500);
+  freeze(two);
+  check("단계가 처음으로 돌아갔으면 그 사실을 알림", (await reopened(p0)) && /처음으로 돌아갔어요/.test(await p0.innerText("body")), await p0.textContent("#screen-alert"));
+  await p0.context().close();
   await pb.close().catch(() => {});
 
   // 5. a link opened after its window
@@ -112,11 +133,11 @@ try {
     await sleep(4500);
     const first = asked(url), p = await newPhone();
     await p.goto(linkOf(ask.out));
-    const card = await p.waitForSelector("#s-card:not([hidden])", { timeout: 15000 }).then(() => true, () => false);
+    const seen = await drawn(p);
     const again = asked(url) - first;
     await p.reload();
-    await p.waitForSelector("#s-card:not([hidden])", { timeout: 15000 }).catch(() => {});
-    check(fresh ? "늦게 열면 로그인 페이지를 한 번만 새로 불러옴" : "하던 탭을 넘긴 것은 새로 불러오지 않음", card && again === (fresh ? 1 : 0) && asked(url) === first + again, `${again}번`);
+    await drawn(p);
+    check(fresh ? "늦게 열면 로그인 페이지를 한 번만 새로 불러옴" : "하던 탭을 넘긴 것은 새로 불러오지 않음", seen && again === (fresh ? 1 : 0) && asked(url) === first + again, `${again}번`);
     await p.context().close();
   }
 
@@ -135,7 +156,7 @@ try {
   }
   const p3 = await newPhone();
   await p3.goto(target);
-  check("틀린 열쇠를 여러 번 보내도 진짜 사용자는 그대로 열림", await p3.waitForSelector("#s-card:not([hidden])", { timeout: 15000 }).then(() => true, () => false));
+  check("틀린 열쇠를 여러 번 보내도 진짜 사용자는 그대로 열림", await drawn(p3));
 } catch (e) {
   check("진행 중 오류: " + String(e.message).split("\n")[0], false);
 } finally {

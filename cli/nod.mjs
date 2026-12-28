@@ -92,7 +92,7 @@ const SAY = {
   "no-chrome": "The user's Chrome does not answer: it is closed, or it does not have the nod extension yet. Open Chrome on this computer, wait half a minute and try again. For the first setup: nod chrome",
   "cannot-close": "That tab could not be closed from here. Aside lets a tab be closed only by the tool that opened it.",
   "tunnel-rate-limited": "Cloudflare is limiting how often this computer may open a new phone connection. It retries by itself; try again in about 10 minutes.",
-  "no-tunnel": "The phone connection is not up yet (no internet, or the network blocks it). Try again in a minute; nod status shows why.",
+  "no-tunnel": "The phone connection is not up yet: Cloudflare has given no address so far (it is slow, or there is no internet). nod keeps trying by itself. Try again every few minutes, and tell the user why it takes so long. If they use Tailscale: with it on, here and on their phone, the link comes at once.",
 };
 
 async function main() {

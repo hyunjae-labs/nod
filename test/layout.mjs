@@ -2,11 +2,11 @@
 // wider than the screen, and buttons stay reachable. Over phones from iPhone SE to Pro Max and small Androids, with
 // the keyboard up and down, larger text, dark mode, a long address and a long error, and landscape.
 // Saves a picture of each case for a look by eye. Run: node test/layout.mjs [out-dir]
-import { chromium, webkit, devices } from "playwright-core";
+import { webkit, devices } from "playwright-core";
 import { mkdirSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findBrowser } from "../src/browser.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const OUT = process.argv[2] || join(ROOT, "test", "layout-out");
@@ -20,7 +20,7 @@ const PHONES = {
   "Galaxy S8": { engine: "chromium", device: devices["Galaxy S8"] },
   "Pixel 7": { engine: "chromium", device: devices["Pixel 7"] },
 };
-const SCREENS = ["connect", "card", "screen", "code", "login", "pick", "file", "done", "lost", "end"];
+const SCREENS = ["connect", "screen", "code", "login", "pick", "file", "done", "lost", "end"];
 const VARIANTS = [
   { name: "기본" },
   { name: "키보드", keyboard: true },
@@ -62,7 +62,7 @@ const CHECK = (want) => {
   return issues;
 };
 
-const engines = { chromium: await chromium.launch({ executablePath: findBrowser() || undefined }), webkit: await webkit.launch().catch(() => null) };
+const engines = { chromium: await launchChrome(), webkit: await webkit.launch().catch(() => null) };
 let fails = 0, total = 0;
 for (const [phoneName, { engine, device }] of Object.entries(PHONES)) {
   const b = engines[engine] || engines.chromium;
@@ -79,7 +79,7 @@ for (const [phoneName, { engine, device }] of Object.entries(PHONES)) {
       await page.goto(`${PAGE}?${q}`);
       if (v.font) await page.addStyleTag({ content: `html{font-size:${v.font * 100}%}` });
       await page.waitForTimeout(120);
-      if (v.keyboard && /^(card|code|login)$/.test(sname)) await page.focus(sname === "card" ? "#card-fields input" : "#typer").catch(() => {});
+      if (v.keyboard && /^(code|login)$/.test(sname)) await page.focus("#typer").catch(() => {});
       const issues = await page.evaluate(CHECK, sname);
       if (broken) issues.push("script error: " + broken);
       total++;

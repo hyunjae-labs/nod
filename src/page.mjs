@@ -33,18 +33,35 @@ export const BUSY_SRC = "(처리\\s*중(?!인)|로딩|불러오는 중|잠시만
 
 // Every field gets a number of its own for as long as its element lives, kept in our isolated world. So a number the
 // phone was given can never come to mean another field, however the page is redrawn.
-const BASE = `
+// A small window that a browser extension lays over the page when a box has the cursor ("Turn on password autofill", of
+// iCloud Passwords). It lies on the next box: that one would count as gone, and a tap on it would never arrive. The
+// person is not at this browser to use it, so it is made see-through, for eyes and for taps, also the moment it opens,
+// for as long as nod looks at the page. (Not taken away: iCloud Passwords then keeps the Enter key to itself.) Told by
+// its frame, which has an extension's address; nothing of the site's own is touched.
+const ASIDE = `(() => {
+    const away = () => { for (const e of [...(document.body?.children || []), ...document.documentElement.children]) {
+      const f = e.tagName === "IFRAME" ? e : e.shadowRoot?.querySelector("iframe");
+      if (f && /^[a-z]+(-[a-z]+)*-extension:/.test(f.getAttribute("src") || "")) for (const [k, v] of [["opacity", "0"], ["pointer-events", "none"]]) if (e.style.getPropertyValue(k) !== v) e.style.setProperty(k, v, "important");
+    } };
+    away();
+    const w = window.__aside ||= {};
+    w.at = Date.now();
+    if (w.on || !document.body) return;
+    w.on = new MutationObserver(() => { if (Date.now() - w.at < 15000) return away(); w.on.disconnect(); w.on = null; });
+    for (const e of [document.documentElement, document.body]) w.on.observe(e, { childList: true });
+  })();`;
+const BASE = `${ASIDE}
   const H = window.__h ||= { ids: new WeakMap(), els: new Map(), next: 1 }; H.pass ||= new WeakSet(); H.typed ||= new Map(); // the page may have been read by an older nod
   // A form's boxes hide its own functions when they carry the same name: taken from the browser, not from the form.
   const find = (root, sel) => (root.nodeType === 1 ? Element : root.nodeType === 9 ? Document : DocumentFragment).prototype.querySelectorAll.call(root, sel);
   const has = (p, x) => Node.prototype.contains.call(p, x), written = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "innerText").get;
   const all = (sel, root = document) => { const out = [...find(root, sel)]; for (const e of find(root, "*")) if (e.shadowRoot) out.push(...all(sel, e.shadowRoot)); return out; };
-  const shown = (e) => { const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2) return false; const s = getComputedStyle(e); return s.visibility !== "hidden" && s.display !== "none" && (+s.opacity !== 0 || glass(e, r)); };
+  const box = (e) => Element.prototype.getBoundingClientRect.call(e);
+  const shown = (e) => { const r = box(e); if (r.width < 2 || r.height < 2) return false; const s = getComputedStyle(e); return s.visibility !== "hidden" && s.display !== "none" && (+s.opacity !== 0 || glass(e, r)); };
   // A box that is see-through and lies over the cells or dots drawn for it. A trap for robots never lies on top.
   const glass = (e, r) => /^(INPUT|TEXTAREA)$/.test(e.tagName) && !skip.test(e.type) && r.width >= 40 && r.height >= 16 && e.tabIndex >= 0 && e.getAttribute("aria-hidden") !== "true" && e.getRootNode().elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === e;
   // At its left end or in its middle: an icon or a label may lie on one of them.
-  const onTop = (e) => { const r = e.getBoundingClientRect(), y = r.top + r.height / 2; return [r.left + Math.min(r.width / 2, 20), r.left + r.width / 2].some((x) => { if (y < 0 || y > innerHeight || x < 0 || x > innerWidth) return true; const t = e.getRootNode().elementFromPoint(x, y); return !t || t === e || e.contains(t) || t.contains(e) || (e.labels && [...e.labels].some((l) => l.contains(t))); }); };
-  const box = (e) => e.getBoundingClientRect();
+  const onTop = (e) => { const r = box(e), y = r.top + r.height / 2; return [r.left + Math.min(r.width / 2, 20), r.left + r.width / 2].some((x) => { if (y < 0 || y > innerHeight || x < 0 || x > innerWidth) return true; const t = e.getRootNode().elementFromPoint(x, y); return !t || t === e || e.contains(t) || t.contains(e) || (e.labels && [...e.labels].some((l) => l.contains(t))); }); };
   const title = () => String(document.querySelector("title")?.textContent || "").trim(); // document.title may be a box of that name
   const textOf = (e) => String(e && ((e instanceof HTMLElement && written.call(e)) || e.textContent) || "").replace(/\\s+/g, " ").trim();
   // The page's frame: a language list, a newsletter, a search box. Not a login window that opens out of the menu.
@@ -141,13 +158,17 @@ export const STATE_JS = `(() => {${BASE}
     return !(solved && /recaptcha|hcaptcha|turnstile/i.test([e.src, cls(e), e.id].join(" ")));
   });
   const captcha = caps.length > 0 || fields.some((e) => C.test(labelOf(e) + " " + e.name + " " + e.id));
-  const keypad = inputs.some((e) => e.type === "password" && e.readOnly && onTop(e) && !touch(e)) || all("div[id], div[class], iframe, table[id]").some((e) => P.test(e.id + " " + cls(e)) && shown(e) && e.getBoundingClientRect().height > 80);
+  // A box that opens the site's own keypad as soon as it has the cursor, and takes nothing from a keyboard: it is locked
+  // from that moment (TransKey on phone pages).
+  H.boxes = inputs.filter(shown);
+  const padded = H.boxes.some((e) => /\\bmtk\\.|transkey|key-?pad|onKeyboard/i.test((e.getAttribute("onfocus") || "") + " " + (e.getAttribute("onclick") || "")));
+  const keypad = padded || inputs.some((e) => e.type === "password" && e.readOnly && onTop(e) && !touch(e)) || all("div[id], div[class], iframe, table[id]").some((e) => P.test(e.id + " " + cls(e)) && shown(e) && e.getBoundingClientRect().height > 80);
   const cookie = (e) => /(ccpa|gdpr|consent|cookie|onetrust)/i.test([e.src, e.name, e.id, e.title].join(" ")) && !/(3-?ds|acs|challenge|payment|결제|인증)/i.test([e.src, e.name, e.id, e.title].join(" "));
   // Its address without what is handed over in it (an advertisement is told the address of the login page), unless that
   // is what names the page: "?act=otpAuth", "?page=login".
   function step(e) { const r = box(e); return !cookie(e) && r.width >= 240 && r.height >= 120 && onTop(e) && (F.test([e.src.split(/[?#]/)[0], e.name, e.id, e.title].join(" ")) || /[?&](pareq|creq)=|=[\\w.-]{0,20}(log-?in|sign-?in|otp|auth|cert)[\\w.-]{0,20}(&|#|$)/i.test(e.src)); }
   const frame = frames.some(step);
-  // Lists, dates, choices and files need the page itself, not a card of text boxes.
+  // Lists, dates, choices and files are work too, beside the text boxes.
   const rich = all("select, input[type=date], input[type=time], input[type=month], input[type=week], input[type=datetime-local], input[type=file], input[type=radio], input[type=checkbox], [contenteditable=true]").some((e) => !e.disabled && !around(e) && !tongue(e) && shown(e) && onTop(e));
   const slots = frames.filter((e) => box(e).height < 120 && box(e).width > 40 && !around(e) && /(card|cvc|cvv|expir|security.?code|iban|카드)/i.test([(e.src || "").split(/[?#]/)[0], e.name, e.id, e.title].join(" ")));
   const idOf = (e) => { let n = H.ids.get(e); if (!n) { n = H.next++; H.ids.set(e, n); } H.els.set(n, [e]); return n; };
@@ -162,7 +183,7 @@ export const STATE_JS = `(() => {${BASE}
     if (!H.typed.has(e)) { H.typed.set(e, null); e.addEventListener("input", (x) => { if (x.isTrusted) H.typed.set(e, e.value); }, true); }
     const kind = H.pass.has(e) ? (e.autocomplete === "one-time-code" || O.test(label) ? "otp" : "password") : otp ? "otp" : C.test(hint) ? "captcha" : e.type === "email" || (/(e-?mail|이메일|아이디|\\bid\\b|user|login|계정|phone|휴대폰|전화)/i.test(hint) && !/(pass(?!port)|pwd|비밀 ?번호|암호)/i.test(hint)) ? "username" : "text";
     const secret = kind === "password" || kind === "otp" || (!C.test(hint) && S.test(hint));
-    return { fid: idOf(e), label, raw: !!label && label === riddle(e) && label !== e.placeholder, kind, secret, max: e.maxLength > 0 ? e.maxLength : 0, numeric: e.inputMode === "numeric" || e.type === "tel" || e.type === "number" || (otp && digits(e)), value: secret ? "" : String(e.value || "").slice(0, 80) };
+    return { fid: idOf(e), label, kind, secret, max: e.maxLength > 0 ? e.maxLength : 0, numeric: e.inputMode === "numeric" || e.type === "tel" || e.type === "number" || (otp && digits(e)), value: secret ? "" : String(e.value || "").slice(0, 80) };
   });
   // A code of digits only, as far as the page says so. One with letters in it needs the whole keyboard.
   function digits(e) {
@@ -197,7 +218,7 @@ export const STATE_JS = `(() => {${BASE}
     const names = (sel, top = title()) => [dialog ? "" : top, ...all(sel, dialog || document).filter((x) => shown(x) && (dialog || around(x) === around(e))).map(drawn)].join(" "), heads = names("h1, h2, [role=heading]");
     const login = /(로그인|\\blog[ -]?in\\b|\\bsign[ -]?in\\b|아이디|\\buser ?name\\b|ログイン|サインイン|登录|登入)/i, word = login.test(one.label + " " + names("h1, h2, h3, button, input[type=submit], input[type=image], [role=button]")), path = !dialog && /(^|[/_.-])(log-?in|sign-?in|log-?on)([/_.-]|$)/i.test(location.pathname), asks = word || path;
     if (!login.test(heads) && /(가입|계정 ?(을|를)? ?(만들|생성|등록)|회원 ?등록|sign ?up|register|create (an |a |your |new )*account)/i.test(heads)) return null;
-    const it = { one, rest, home, by, both: false, who: "", user: null };
+    const it = { one, home, by, user: null };
     if (one.kind === "password") {
       const hint = [one.label, e.placeholder].join(" ");
       // A code that is typed hidden, or the password of something else (a payment, a card, an order, a file): given anew
@@ -218,11 +239,10 @@ export const STATE_JS = `(() => {${BASE}
           if (!path && user.kind !== "username" && !/^(username|email)$/.test(of(user).autocomplete) && !/(benutzer|utilisateur|identifiant|usuario|usuário|utente|gebruiker|användar|użytkownik|логин|пользовател|kullanıcı|(회원|고객|직원) ?번호|사번|학번|사용자|\\b(member|employee|student|customer) ?(id|no|num))/i.test(user.label)) return null;
           if (other(path ? "" : undefined)) return null;
         }
-        return { ...it, user, both: rest.length === 1 };
+        return { ...it, user };
       }
       // A password alone may be asked for anything ("to delete your account"): only a login, or with whose it is.
-      const who = whose(e);
-      return (word || (path && !other("")) || (who && !other())) && !/(삭제|탈퇴|해지|결제|이체|송금|출금|delete|remove|close (my |your )?account|payment|transfer|withdraw)/i.test(heads) ? { ...it, who } : null;
+      return (word || (path && !other("")) || (whose(e) && !other())) && !/(삭제|탈퇴|해지|결제|이체|송금|출금|delete|remove|close (my |your )?account|payment|transfer|withdraw)/i.test(heads) ? it : null;
     }
     // The id of a login, not a number or an address to be proven or completed.
     return asks && !/(로그아웃|\\blog ?out\\b|\\bsign ?out\\b)/i.test(text) && !MASK.test(text) && !/(challenge|recover|verif|confirm|sign-?up|join|register)/i.test(location.pathname) && !/(본인 ?(확인|인증)|(휴대폰|이메일|메일|문자) ?인증|인증 ?(번호|코드)|복구|찾기|재설정|recover|reset|forgot|verif|confirm)/i.test(heads) ? { ...it, user: one } : null;
@@ -230,32 +250,6 @@ export const STATE_JS = `(() => {${BASE}
   // Something has to be chosen with it first (which kind of member): nod cannot know what.
   function unset({ home, by }) {
     return all("select, input[type=radio]", home).some((x) => by(x) && !x.disabled && !tongue(x) && shown(x) && (x.type === "radio" ? !all("input[type=radio]", home).some((y) => y.name === x.name && y.checked) : !x.value || /^[-=]{2}|골라|고르|선택|choose|select|pick/i.test(x.selectedOptions[0]?.text || "")));
-  }
-  // A card of our own boxes only for that login, and only when it can say everything about it. All else is shown as the
-  // site shows it: a code with digits already filled in, "@example.com" after the box, which card.
-  function known(l, out) {
-    const { one, rest, home, by, both, who } = l, mine = out.filter((f) => f === one || rest.includes(f)), e = H.els.get(one.fid)[0];
-    if (rest.length > 1 || out.some((f) => f.kind === "captcha" || touch(H.els.get(f.fid)[0]))) return null;
-    // The password box lies under a cookie bar: an id alone would be sent without it.
-    if (one.kind === "username" && boxes.some((x) => x.type === "password" && x.tabIndex >= 0 && !onTop(x) && lid(x))) return null;
-    // A choice in the same step (which card, which carrier, "I agree") has to be seen, unless it is made already (member
-    // or company).
-    const open = all("select, input[type=radio], input[type=date], input[type=file]", home).filter((x) => by(x) && !x.disabled && !tongue(x) && shown(x) && onTop(x));
-    if (open.some((x) => x.type !== "radio" || one.kind !== "password" || !open.some((y) => y.name === x.name && y.checked))) return null;
-    if (all("input[type=checkbox]", home).some((x) => by(x) && !x.checked && !x.disabled && (x.required || /필수|동의|agree|accept/i.test(labelOf(x))))) return null;
-    if (mine.some((f) => tied(H.els.get(f.fid)[0]))) return null;
-    // Money: the person has to see what the password is for.
-    const said = all("header, footer, nav, #header, #footer, #gnb", home).reduce((s, x) => s.replace(textOf(x), " "), textOf(home));
-    if (!both && MONEY.test(said)) return null;
-    const named = mine.map(titled);
-    return named.every(Boolean) ? { step: one.kind === "password" ? "login" : "form", fields: named, told: who } : null;
-  }
-  function lid(x) { const r = box(x); for (let t = x.getRootNode().elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); t; t = t.parentElement) if (getComputedStyle(t).position === "fixed") return true; return false; }
-  // What a field is called when only the program's own name for it is known ("mb_id"): plain names, or null for a riddle.
-  function titled(f) {
-    if (!f.raw) return f.label || f.kind === "password" ? f : null;
-    if (f.kind === "password") return { ...f, label: "" };
-    return /mail/i.test(f.label) ? { ...f, label: "이메일" } : /id\\b|user|login/i.test(f.label) ? { ...f, label: "아이디" } : null;
   }
   // A list of languages stands on many pages and asks nothing.
   function tongue(x) { return x.tagName === "SELECT" && [...x.options].some((o) => /^(한국어|English\\b|日本語|Deutsch|Français|Español|简体中文)/i.test(o.text.trim())); }
@@ -279,14 +273,6 @@ export const STATE_JS = `(() => {${BASE}
     at = r.left;
     for (const w of list.reverse()) if (w.r < at + 4 && at - w.r < 60) { before = w.t + " " + before; at = w.l; }
     return [before.trim(), after.trim()];
-  }
-  // Part of the answer stands beside the box: digits filled in and locked, "G-" before it, "@example.com" after it. Not
-  // the time that is left (2:59), nor the star of a box that must be filled.
-  function tied(e) {
-    const r = box(e), row = (q) => Math.min(q.bottom, r.bottom) - Math.max(q.top, r.top) > Math.min(q.height, r.height) / 2;
-    if (boxes.some((x) => x !== e && (x.readOnly || x.disabled) && x.value && row(box(x)))) return true;
-    const [before, after] = beside(e), digits = /^(?=.*\\d|.*[●•∙·*] ?[●•∙·*])[\\d●•∙·* -]+$/;
-    return /^@\\S+\\.\\S/.test(after) || digits.test(after) || digits.test(before) || /(^| )(\\+\\d{1,3}\\W*|[a-z]{1,3} ?-)$/i.test(before);
   }
   // What is written around a box: the smallest block that has more to say than its label.
   function near(e) {
@@ -352,16 +338,17 @@ export const STATE_JS = `(() => {${BASE}
     const end = approving && all("button, input[type=submit], input[type=button], [role=button], a").filter((e) => shown(e) && !e.disabled).map((e) => textOf(e) || e.value || "").find((t) => over.test(t));
     const approve = blocked ? false : approving && (end || true), asks = few && !blocked ? asked(text, main) : 0;
     const hard = captcha || keypad || frame;
-    const login = loginOf(out, text), card = !hard && login && known(login, out), step = card && !slots.length ? card.step : hard || out.length || rich || approve || blocked || asks ? "screen" : "none";
+    const login = loginOf(out, text), step = hard || out.length || rich || approve || blocked || asks ? "screen" : "none";
     H.codes = new Map(out.filter((f) => f.kind === "otp").flatMap((f) => H.els.get(f.fid).map((e) => [e, f.numeric]))); // for PLACES_JS
     // The elements the work is about, for AIM_JS.
     H.hard = hardOnes();
+    H.pad = padded ? H.hard.filter((e) => P.test(e.id + " " + cls(e)) && box(e).width > 160) : [];
     const mine = out.flatMap((f) => H.els.get(f.fid)).filter((e) => !spare || (!around(e) && (e.tagName === "TEXTAREA" || mates(e)))), nearby = (e) => mine.some((b) => Math.abs(box(b).top - box(e).top) < 420);
     H.work = [...H.hard, ...slots, ...mine, ...(rich ? all("select, input[type=date], input[type=time], input[type=month], input[type=week], input[type=datetime-local], input[type=radio], input[type=checkbox], input[type=file], [contenteditable=true]").filter((e) => !e.disabled && !tongue(e) && shown(e) && onTop(e) && (mine.length ? nearby(e) : box(e).top >= 0 && box(e).bottom <= innerHeight)) : [])];
     if (!H.work.every(around)) H.work = H.work.filter((e) => !around(e));
     if (approve && !H.hard.length) H.work = all("h1, h2, h3, p, div, span, strong, b, label, li").filter((e) => shown(e) && seen(e) && !e.children.length && (/^\\d{2,3}$/.test(textOf(e)) || (textOf(e).length < 200 && A.test(textOf(e)))));
     const spinner = all('[aria-busy=true], progress:not([value]), [class*=spinner i], [class*=loading i], [class*=loader i]').some((e) => shown(e) && onTop(e));
-    // What the site says went wrong ("wrong password"), so the card can say it too.
+    // What the site says went wrong ("wrong password"), for the phone to say it too.
     const bad = all('[role=alert], [aria-live=assertive], [class*=error i], [class*=invalid i], [class*=warning i], [class*=danger i], [id*=error i], [id^=err i]')
       // Not what only a screen reader gets: Google repeats each page's heading there in transparent letters (2026-12-22).
       // Nor the page's own title and the sentence under it, which Microsoft marks to be read out (2026-12-24).
@@ -382,10 +369,10 @@ export const STATE_JS = `(() => {${BASE}
       if (t.length > 160) t = (/^.{40,150}[.!?。](?= )/.exec(t) || [t.slice(0, 150) + "…"])[0];
       if (!alerts.some((a) => a.t === t) && alerts.length < 8) alerts.push({ t, seen: seen(e), soft: red.includes(e) && !bad.includes(e) });
     }
-    return { url: location.href, host: location.host, secure: location.protocol === "https:", ready: document.readyState === "complete", title: title().slice(0, 80), step, hard, fields: step !== "screen" && card ? card.fields : out, told: step !== "screen" && card?.told || "", login: login && { user: login.user?.fid || 0, pass: login.one.kind === "password" ? login.one.fid : 0, choose: H.choose ||= unset(login) }, alerts, approve, asks, rich, blocked, others,
+    return { url: location.href, host: location.host, secure: location.protocol === "https:", ready: document.readyState === "complete", title: title().slice(0, 80), step, hard, fields: out, login: login && { user: login.user?.fid || 0, pass: login.one.kind === "password" ? login.one.fid : 0, choose: H.choose ||= unset(login) }, alerts, approve, asks, rich, blocked, others,
       auto: caps.length > 0 && caps.every((e) => /turnstile/i.test([e.src, cls(e), e.id].join(" "))),
       since: performance.timeOrigin, pending: covered || spinner || working || (few && (text.trim().length < 2 || (text.length < 400 && new RegExp(${JSON.stringify(BUSY_SRC)}, "i").test(text)))),
-      few, words: [...new Set([...[...(text + " " + title()).matchAll(new RegExp(${JSON.stringify(PROOF_SRC)}, "gi"))].map((m) => m[0]), ...inside()].map((t) => t.replace(/\\s+/g, "").toLowerCase()))], size: text.length };
+      padded, pad: H.pad.length > 0, few, words: [...new Set([...[...(text + " " + title()).matchAll(new RegExp(${JSON.stringify(PROOF_SRC)}, "gi"))].map((m) => m[0]), ...inside()].map((t) => t.replace(/\\s+/g, "").toLowerCase()))], size: text.length };
   }
 })()`;
 
@@ -428,6 +415,12 @@ export const AIM_JS = (stay, still) => `(() => {${BASE}
   if (work.length && (box(first).top < 0 || box(first).bottom > innerHeight || box(first).left < 0 || box(first).right > innerWidth)) {
     if (${!!still}) return null; // the person has scrolled away from it: the same step again, after the phone was cut off
     first.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  }
+  // The site's own keypad has opened: all of it, down to its delete key and "done", with the box it fills.
+  const pad = (H.pad || []).filter((e) => e.isConnected && shown(e));
+  if (pad.length) {
+    const q = join(pad.map(box)), over = (H.boxes || []).map(box).filter((b) => b.width > 1 && b.bottom <= q.top + 8 && q.top - b.bottom < 90), a = join([q, ...over]);
+    return { x: a.left, y: a.top, w: a.right - a.left, h: a.bottom - a.top, all: true, vw: innerWidth, vh: innerHeight };
   }
   const fits = (q) => q.width <= Math.min(680, innerWidth * .75) && q.height <= innerHeight * 1.1;
   const hard = (H.hard || []).filter((e) => e.isConnected);
@@ -537,6 +530,7 @@ export const PLACES_JS = `(() => {${BASE}
 // What is under a point (in this frame): a frame to look into, a list / date / file box that needs the phone's own
 // picker, something that is dragged, or anything else. The element is kept for PICK_JS.
 export const HIT_JS = (x, y, keep = true) => `(() => {
+  ${ASIDE}
   let e = document.elementFromPoint(${+x}, ${+y});
   while (e && e.shadowRoot) { const d = e.shadowRoot.elementFromPoint(${+x}, ${+y}); if (!d || d === e) break; e = d; }
   if (!e) return { kind: "none" };
@@ -578,13 +572,19 @@ export const PICK_JS = (v) => `(() => {
 
 // Which element has focus now: a field (and if its value must be hidden) or something else.
 export const FOCUSED_JS = `(() => {
+  ${ASIDE}
   const S = new RegExp(${JSON.stringify(SENSITIVE_SRC)}, "i"), C = new RegExp(${JSON.stringify(CAPTCHA_SRC)}, "i");
   let e = document.activeElement;
   while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
   const field = !!e && ((/^(INPUT|TEXTAREA)$/.test(e.tagName) && !/^(button|submit|checkbox|radio|range|file|color|image|reset|hidden)$/.test(e.type)) || e.isContentEditable);
   if (!field || e.readOnly) return { field: false };
   // As phones do: a box just tapped has the cursor at its end, and what is in a box of one or two characters is replaced.
-  if (window.__on !== e && e.value) try { e.maxLength > 0 && e.maxLength < 3 ? e.select() : e.setSelectionRange(e.value.length, e.value.length); } catch { e.select(); getSelection().modify("move", "forward", "lineboundary"); } // e-mail and number boxes know no selection
+  // Tapped again, on what is in it: the cursor goes behind that word, never in front of it, where Backspace finds nothing.
+  if (e.value) try {
+    const v = e.value, at = window.__on === e ? e.selectionStart : v.length, small = e.maxLength > 0 && e.maxLength < 3;
+    if (window.__on !== e && small) e.select();
+    else if (window.__on !== e || at === null || (!small && at === e.selectionEnd)) { const to = at === null || e.type === "password" ? v.length : at + /^\\S*/.exec(v.slice(at))[0].length; e.setSelectionRange(to, to); }
+  } catch { e.select(); getSelection().modify("move", "forward", "lineboundary"); } // e-mail and number boxes know no selection
   if (window.__on !== e) e.addEventListener("blur", () => { window.__on = null; }, { once: true });
   window.__on = e;
   // The phone's keyboard covers the lower part: keep the field in the part that stays visible.
@@ -592,6 +592,40 @@ export const FOCUSED_JS = `(() => {
   if (r.top < 0 || r.bottom > innerHeight) e.scrollIntoView({ block: "center", behavior: "instant" });
   const hint = [e.getAttribute("aria-label"), e.placeholder, e.name, e.id, e.autocomplete].join(" ");
   return { field: true, secret: e.type === "password" || (!C.test(hint) && S.test(hint)), numeric: e.inputMode === "numeric" || e.type === "tel" || e.type === "number" || !!window.__h?.codes?.get(e), cell: e.maxLength === 1 };
+})()`;
+
+// Right after a key that is no character. A password manager with its list open keeps such keys to itself, although its
+// list cannot be seen here (iCloud Passwords: Backspace, the arrows, Enter): neither the page nor the box hears of them.
+// Then the same is done without the key. A page that did hear the key has the say: it may have its reasons.
+export const KEY_JS = (k, before) => `(() => {
+  const w = window.__keys ||= {}, k = ${JSON.stringify(k)};
+  if (!w.on) {
+    w.on = true;
+    window.addEventListener("keydown", (x) => { w.key = x.key; }, true);
+    window.addEventListener("input", (x) => { if (/^delete/.test(x.inputType || "")) w.did = true; }, true);
+    for (const n of ["submit", "click"]) window.addEventListener(n, () => { w.did = true; }, true);
+  }
+  let e = document.activeElement;
+  while (e && e.shadowRoot && e.shadowRoot.activeElement) e = e.shadowRoot.activeElement;
+  const box = !!e && (/^(INPUT|TEXTAREA)$/.test(e.tagName) || e.isContentEditable), at = box && "value" in e ? e.selectionStart + "," + e.selectionEnd + "," + e.value.length : "", blind = box && "value" in e && e.selectionStart === null;
+  if (${!!before}) { w.key = null; w.did = false; w.at = at; w.box = e; return box; }
+  const go = { ArrowLeft: ["backward", "character"], ArrowRight: ["forward", "character"], ArrowUp: ["backward", "line"], ArrowDown: ["forward", "line"], Home: ["backward", "lineboundary"], End: ["forward", "lineboundary"] }[k];
+  // blind: an e-mail or number box does not tell where its cursor is.
+  if (!box || w.box !== e || w.key === k || w.did || w.at !== at || (blind && /^Arrow/.test(k) && !w.kept)) return false;
+  if (go) getSelection().modify("move", ...go);
+  else if (k === "All") e.select ? e.select() : document.execCommand("selectAll");
+  else if (k === "Backspace") w.kept = document.execCommand("delete");
+  else if (k === "Delete") document.execCommand("forwardDelete");
+  else if (k === "Enter") {
+    if (e.tagName !== "INPUT") document.execCommand("insertLineBreak");
+    else {
+      const press = (n) => e.dispatchEvent(new KeyboardEvent(n, { key: k, code: k, keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+      const f = e.form, b = f && [...f.elements].find((x) => /^(submit|image)$/.test(x.type) && !x.disabled);
+      if (press("keydown") && press("keypress") && f) b ? b.click() : f.requestSubmit();
+      press("keyup");
+    }
+  }
+  return true;
 })()`;
 
 // Before a character goes in: a box of one or two characters that is full already, and any full box that a whole code

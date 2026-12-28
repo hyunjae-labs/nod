@@ -11,9 +11,10 @@ import { homedir, tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cftExe, fetchBrowser } from "../src/fetchbrowser.mjs";
-import { findBrowser, killProfile } from "../src/browser.mjs";
+import { killProfile } from "../src/browser.mjs";
 import { OTHERS, toolOf } from "../src/others.mjs";
 import { K } from "../src/keys.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const KIND = process.env.E2E_AT || "", AT = KIND ? ["--" + KIND] : [];
 if (OTHERS[KIND] && !toolOf(KIND)) { console.log("skipped: " + OTHERS[KIND].name + " is not on this computer"); process.exit(0); }
@@ -25,12 +26,15 @@ const until = async (f, ms = 12000) => { const t = Date.now(); while (Date.now()
 
 // A login page. Told to, it goes on without anybody touching it, as after an approval in an app: to another address
 // ("next"), or in the same one ("swap").
-const FORM = `<form onsubmit="event.preventDefault()"><label for=em>이메일</label><input id=em type=email style="position:absolute;left:10px;top:40px;width:200px;height:30px"><label for=pw>비밀번호</label><input id=pw type=password style="position:absolute;left:10px;top:140px;width:200px;height:30px"><button style="position:absolute;left:10px;top:240px;width:200px;height:30px">로그인</button></form>`;
+const FORM = `<form onsubmit="event.preventDefault()"><label for=em>이메일</label><input id=em type=email oninput="fetch('/wrote'+location.pathname+'?'+this.value)" style="position:absolute;left:10px;top:40px;width:200px;height:30px"><label for=pw>비밀번호</label><input id=pw type=password style="position:absolute;left:10px;top:140px;width:200px;height:30px"><button style="position:absolute;left:10px;top:240px;width:200px;height:30px">로그인</button></form><script>fetch("/size?" + innerWidth + "x" + innerHeight)</script>`;
 const POLL = `<script>const look = setInterval(async () => { const t = await (await fetch("/told" + location.pathname)).text(); if (!t) return; clearInterval(look); if (t === "next") location.href = location.pathname + "/inside"; else { document.body.innerHTML = "<h1>받은 메일</h1><p>안녕하세요"; fetch("/swapped" + location.pathname); } }, 300)</script>`;
 const told = new Map(), seen = new Set();
+let size = [1, 1]; // of the page opened last, as it says itself: nobody can look into the user's own browser
+const spotAt = (top) => ({ x: 110 / size[0], y: (top + 15) / size[1] });
 const site = createServer((q, r) => {
   r.setHeader("content-type", "text/html; charset=utf-8");
   seen.add(q.url);
+  if (q.url.startsWith("/size?")) size = q.url.slice(6).split("x").map(Number);
   if (q.url.startsWith("/told/")) return r.end(told.get(q.url.slice(5)) || "");
   r.end(`<!doctype html><meta charset=utf-8><title>시험</title><body>${/inside$/.test(q.url) ? "<h1>받은 메일</h1>" : FORM + (q.url.startsWith("/m") ? POLL : "")}`);
 });
@@ -80,7 +84,6 @@ async function phone(link, name, ip) {
   return o;
 }
 const typed = { op: "edit", s: "me" }, scrolled = { op: "scroll", dy: 1 };
-const live = async (p) => { await p.act({ op: "screen" }); await until(() => p.got.some((m) => m.t === "state" && m.step === "screen")); };
 // The page goes on by itself while the first window only looked at it.
 const goesOn = async (a, how) => { told.set(a.path, how); const ok = await until(() => seen.has(how === "next" ? a.path + "/inside" : "/swapped" + a.path)); await sleep(500); return ok; };
 
@@ -111,11 +114,13 @@ async function everywhere() {
   {
     const a = await ask();
     const one = await phone(a.link, "A", HOME);
-    const st = one.got.find((m) => m.t === "state");
-    await one.act({ op: "fill", values: { [st.fields[0].fid]: "me@example.com" }, host: st.host });
+    await one.act({ op: "tap", ...spotAt(40), i: 1 });
+    await one.act({ op: "edit", s: "me@example.com" });
+    check("(대조) 넣은 아이디가 사이트에 실제로 들어감", await until(() => seen.has(`/wrote${a.path}?me@example.com`), 5000));
+    await one.act({ op: "tap", ...spotAt(240), i: 2 });
     await one.leave();
-    check("카드에 넣어 보냈으면 다른 인터넷에서는 막음", (await phone(a.link, "B", ELSEWHERE)).out);
-    check("카드에 넣어 보냈어도 같은 인터넷이면 이어서 됨", (await phone(a.link, "B", HOME)).in);
+    check("넣어 보냈으면 다른 인터넷에서는 막음", (await phone(a.link, "B", ELSEWHERE)).out);
+    check("넣어 보냈어도 같은 인터넷이면 이어서 됨", (await phone(a.link, "B", HOME)).in);
   }
 }
 
@@ -136,7 +141,6 @@ async function closely() {
   { // only looked, nothing typed
     const a = await ask();
     const one = await phone(a.link, "A", HOME);
-    await live(one);
     await one.act({ op: "tap", ...(await spot(a.path, "#em")), i: 1 });
     const early = await phone(a.link, "B", HOME);
     check("먼저 연 창을 보고 있으면 같은 인터넷이어도 막음", early.out && !one.closed);
@@ -152,7 +156,6 @@ async function closely() {
   { // something was typed
     const a = await ask();
     const one = await phone(a.link, "A", HOME);
-    await live(one);
     await one.act({ op: "tap", ...(await spot(a.path, "#em")), i: 1 });
     await one.act(typed);
     check("(대조) 넣은 글자가 실제로 들어감", (await page(a.path).inputValue("#em")) === "me");
@@ -189,7 +192,6 @@ async function closely() {
     check("아직 안 연 링크를 또 부탁하면 같은 링크", (await again()).link === a.link);
     const waiting = cli("wait", a.id, "--timeout", "60");
     const one = await phone(a.link, "A", HOME);
-    await live(one);
     await one.act({ op: "tap", ...(await spot(a.path, "#em")), i: 1 });
     await one.act(typed);
     const busy = await again();
@@ -209,7 +211,6 @@ async function closely() {
   { // a phone that changes the end of its IPv6 address by itself
     const a = await ask();
     const one = await phone(a.link, "A", "2001:db8:1:2:aaaa::1");
-    await live(one);
     await one.act({ op: "tap", ...(await spot(a.path, "#em")), i: 1 });
     await one.act(typed);
     await one.leave();
@@ -221,7 +222,6 @@ async function closely() {
   { // a button pressed, and a phone that changes from Wi-Fi to mobile data
     const a = await ask();
     const one = await phone(a.link, "A", HOME);
-    await live(one);
     await one.act({ op: "tap", ...(await spot(a.path, "button")), i: 1 });
     await one.leave();
     check("단추를 눌렀으면 다른 인터넷에서는 막음", (await phone(a.link, "B", ELSEWHERE)).out);
@@ -235,8 +235,9 @@ async function closely() {
 
 // ---- what is seen on the phone
 async function onScreen() {
-  const browser = process.env.PHONE_ENGINE === "webkit" ? await webkit.launch() : await chromium.launch({ executablePath: findBrowser() || cft || undefined, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
+  const browser = process.env.PHONE_ENGINE === "webkit" ? await webkit.launch() : await launchChrome({ otherwise: cft });
   const sees = (p, id) => p.waitForSelector(`#${id}:not([hidden])`, { timeout: 15000 }).then(() => true, () => false);
+  const drawn = async (p) => (await sees(p, "s-screen")) && (await p.waitForSelector("#shot-wait", { state: "hidden", timeout: 15000 }).then(() => true, () => false));
   const hide = (p, on) => p.evaluate((h) => { Object.defineProperty(document, "hidden", { configurable: true, get: () => h }); Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") }); document.dispatchEvent(new Event("visibilitychange")); }, on);
   const open = async (link) => {
     const p = await (await browser.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage();
@@ -247,28 +248,28 @@ async function onScreen() {
   try {
     { // two windows of one phone, as with private tabs in Safari
       const a = await ask(), first = await open(a.link);
-      await sees(first, "s-card");
-      await first.click("#card-screen");
-      await sees(first, "s-screen");
-      await first.click("#screen-card");
-      await sees(first, "s-card");
+      await drawn(first);
+      const i = await first.locator("#shot-img").boundingBox(), em = spotAt(40);
+      await first.touchscreen.tap(i.x + em.x * i.width, i.y + em.y * i.height); // it has done something: opened only, any window may take the link
+      check("(대조) 첫 창에서 칸을 누르면 자판이 뜸", await until(() => first.evaluate(() => document.activeElement.id === "typer"), 5000));
+      await sleep(700);
       const blocked = await open(a.link);
       check("막힌 창은 무엇을 하면 되는지 말해 줌", (await sees(blocked, "s-end")) && (await blocked.textContent("#end-p")).includes("새 링크를 달라고"));
       if (process.env.E2E_SHOT) await blocked.screenshot({ path: process.env.E2E_SHOT });
       await hide(first, true);
       await blocked.reload();
-      check("먼저 연 탭이 뒤로 가면, 막혔던 창을 새로 고쳐 이어서 됨", await sees(blocked, "s-card"));
+      check("먼저 연 탭이 뒤로 가면, 막혔던 창을 새로 고쳐 이어서 됨", await drawn(blocked));
       check("먼저 연 탭은 다른 창에서 하고 있다고 말함", (await sees(first, "s-end")) && (await first.textContent("#end-h")).includes("다른 창에서"));
     }
     { // a connection that dies behind another window does not come back by itself and take the link away
       const a = await ask(), p = await open(a.link);
-      await sees(p, "s-card");
+      await drawn(p);
       await hide(p, true);
       await p.evaluate(() => window.__ws.close());
       await sleep(3000);
       check("뒤에 있는 창은 끊겨도 스스로 다시 붙지 않음", (await p.evaluate(() => window.__opened)) === 1);
       await hide(p, false);
-      check("그 창으로 돌아오면 바로 다시 이어짐", await until(async () => (await p.evaluate(() => window.__opened)) === 2 && (await p.evaluate(() => window.__ws.readyState)) === 1 && (await p.isVisible("#s-card")), 8000));
+      check("그 창으로 돌아오면 바로 다시 이어짐", await until(async () => (await p.evaluate(() => window.__opened)) === 2 && (await p.evaluate(() => window.__ws.readyState)) === 1 && (await p.isVisible("#s-screen")), 8000));
     }
   } finally { await browser.close(); }
 }

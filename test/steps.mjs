@@ -1,5 +1,5 @@
-// Which steps get nod's own boxes and which the site's own page, what is enlarged there, what the site's words mean, and
-// when a login is over. Pages with invented names; most of them once went wrong.   node test/steps.mjs [part of a name]
+// What a page is taken for, what of it is enlarged on the phone, what the site's words mean, and when a login is
+// over. Pages with invented names; most of them once went wrong.   node test/steps.mjs [part of a name]
 import { chromium, webkit, devices } from "playwright-core";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -7,13 +7,13 @@ import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findBrowser, killProfile } from "../src/browser.mjs";
+import { killProfile } from "../src/browser.mjs";
 import { STATE_JS, AIM_JS } from "../src/page.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), ".."), only = process.argv[2];
 const results = [], sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const check = (name, bad) => { results.push(!bad); console.log(`${bad ? "FAIL" : "PASS"} ${name}${bad ? " · " + bad : ""}`); };
-const linux = process.platform === "linux" ? ["--no-sandbox"] : [];
 
 // ---- what a page is taken for -----------------------------------------------------------------------------------
 const head = (body) => `<!doctype html><meta charset=utf-8><title>가람</title><style>body{margin:0;font:15px sans-serif}main{width:420px;margin:60px auto}main [id]{width:fit-content}input:not([type=checkbox]):not([type=radio]){display:block;height:34px;width:300px;margin:6px 0}button{height:36px}.c{display:flex;gap:6px}.c input:not([type=checkbox]){width:40px;text-align:center}</style><main>${body}</main>`;
@@ -21,22 +21,22 @@ const ID = "<input name=user_id placeholder=아이디>", PW = "<input name=user_
 const cells = (n, more = "") => `<div class=c>${`<input maxlength=1 inputmode=numeric ${more}>`.repeat(n)}</div>`;
 const SENT = "<p id=s>010-****-5374로 인증번호를 보냈어요.</p>", NEXT = "oninput=this.value&&this.nextElementSibling&&this.nextElementSibling.focus()";
 const PAGES = [
-  // Nod's own boxes: everything there is to say fits on the card.
-  ["아이디와 비밀번호", LOGIN, "login 아이디 / 비밀번호"],
-  ["머리의 검색, 꼬리의 소식 받기는 로그인 칸이 아님", `<header><input type=search placeholder="무엇을 찾으세요?"></header>${LOGIN}<footer><input type=email placeholder="소식 받을 이메일"><button>구독</button></footer>`, "login 아이디 / 비밀번호"],
-  ["아이디만 먼저", `<h1>로그인</h1><form><input type=email placeholder=이메일><button>다음</button></form>`, "form 이메일"],
-  ["비밀번호만: 누구 것인지 함께", `<h1>로그인</h1><p>hong@example.com</p><form>${PW}<button>로그인</button></form>`, "login 비밀번호 | hong@example.com"],
-  ["이름표가 옆 칸에 있는 표", `<h1>Login</h1><form><table><tr><td>ID<td><input name=f1><tr><td>PW<td><input name=f2 type=password></table><button>Login</button></form>`, "login ID / PW"],
-  ["회원·법인 가운데 하나가 이미 골라져 있음", `<h1>로그인</h1><form><label><input type=radio name=k checked>개인</label><label><input type=radio name=k>법인</label>${ID}${PW}<button>로그인</button></form>`, "login 아이디 / 비밀번호"],
+  // A login, and which boxes are its own. In brackets: what must be in the enlarged part.
+  ["아이디와 비밀번호", LOGIN, "login 아이디 / 비밀번호 [h1 [name=user_id] [name=user_pw] button]"],
+  ["머리의 검색, 꼬리의 소식 받기는 로그인 칸이 아님", `<header><input type=search placeholder="무엇을 찾으세요?"></header>${LOGIN}<footer><input type=email placeholder="소식 받을 이메일"><button>구독</button></footer>`, "login 아이디 / 비밀번호 [h1 [name=user_id] [name=user_pw] button]"],
+  ["아이디만 먼저", `<h1>로그인</h1><form><input type=email placeholder=이메일><button>다음</button></form>`, "login 이메일 [h1 input button]"],
+  ["비밀번호만: 누구 것인지 함께", `<h1>로그인</h1><p>hong@example.com</p><form>${PW}<button>로그인</button></form>`, "login 비밀번호 [p [name=user_pw] button]"],
+  ["이름표가 옆 칸에 있는 표", `<h1>Login</h1><form><table><tr><td>ID<td><input name=f1><tr><td>PW<td><input name=f2 type=password></table><button>Login</button></form>`, "login ID / PW [[name=f1] [name=f2] button]"],
+  ["회원·법인 가운데 하나가 이미 골라져 있음", `<h1>로그인</h1><form><label><input type=radio name=k checked>개인</label><label><input type=radio name=k>법인</label>${ID}${PW}<button>로그인</button></form>`, "login 아이디 / 비밀번호 [label [name=user_id] [name=user_pw] button]"],
   ["인증번호: 어디로 보냈는지 함께", `<h1>본인 확인</h1>${SENT}<form><input placeholder="인증번호 6자리" maxlength=6 inputmode=numeric><button>확인</button></form>`, "page [#s input button]"],
   ["여섯 칸으로 나뉜 인증번호", `<h1>인증번호 입력</h1>${SENT}<form><div id=b>${cells(6)}</div><button>확인</button></form>`, "page [#s #b button]"],
   ["몇 자리인지 모르는 인증번호", `<h1>본인 확인</h1><form><input name=code placeholder=인증번호><button>확인</button></form>`, "page [input button]"],
   ["글자가 섞인 코드", `<h1>Check your e-mail</h1><p id=s>We sent a code to h***@example.com. It has letters and numbers.</p><form><input aria-label="Security code" maxlength=8><button>Verify</button></form>`, "page [#s input button]"],
-  ["칸 이름이 title·children·id·name·action이어도 읽음", `<h1>로그인</h1><form name=title>${["title", "children", "id", "name", "action", "method", "length", "submit", "getBoundingClientRect"].map((n) => `<input type=hidden name=${n}>`).join("")}${ID}${PW}<button>로그인</button></form>`, "login 아이디 / 비밀번호"],
-  ["칸 왼쪽 끝에 그림이 얹혀 있음", `<h1>로그인</h1><form>${[ID, PW].map((e) => `<div style="position:relative">${e}<i style="position:absolute;left:0;top:0;width:44px;height:34px;background:#ccd"></i></div>`).join("")}<button>로그인</button></form>`, "login 아이디 / 비밀번호"],
-  ["안 보이는 함정 칸은 세지 않음", `<h1>로그인</h1><form><div style="position:absolute;opacity:0;z-index:-1"><input name=website placeholder=홈페이지 tabindex=-1></div>${ID}${PW}<button>로그인</button></form>`, "login 아이디 / 비밀번호"],
-  ["광고 틀의 주소에 로그인 주소가 들어 있음", LOGIN + `<iframe src="about:blank?u=https://example.com/login" style="width:300px;height:250px"></iframe>`, "login 아이디 / 비밀번호"],
-  // The site's own page: what has to be seen, chosen or completed there. In brackets: what must be in the enlarged part.
+  ["칸 이름이 title·children·id·name·action이어도 읽음", `<h1>로그인</h1><form name=title>${["title", "children", "id", "name", "action", "method", "length", "submit", "getBoundingClientRect"].map((n) => `<input type=hidden name=${n}>`).join("")}${ID}${PW}<button>로그인</button></form>`, "login 아이디 / 비밀번호 [[name=user_id] [name=user_pw] button]"],
+  ["칸 왼쪽 끝에 그림이 얹혀 있음", `<h1>로그인</h1><form>${[ID, PW].map((e) => `<div style="position:relative">${e}<i style="position:absolute;left:0;top:0;width:44px;height:34px;background:#ccd"></i></div>`).join("")}<button>로그인</button></form>`, "login 아이디 / 비밀번호 [[name=user_id] [name=user_pw] button]"],
+  ["안 보이는 함정 칸은 세지 않음", `<h1>로그인</h1><form><div style="position:absolute;opacity:0;z-index:-1"><input name=website placeholder=홈페이지 tabindex=-1></div>${ID}${PW}<button>로그인</button></form>`, "login 아이디 / 비밀번호 [[name=user_id] [name=user_pw] button]"],
+  ["광고 틀의 주소에 로그인 주소가 들어 있음", LOGIN + `<iframe src="about:blank?u=https://example.com/login" style="width:300px;height:250px"></iframe>`, "login 아이디 / 비밀번호 [[name=user_id] [name=user_pw] button]"],
+  // What else has to be seen, chosen or completed there.
   ["끝 두 자리가 이미 적힌 전화번호 확인", `<h1>전화 번호 확인</h1><p id=a>*********74에 코드를 보내드립니다. 누락된 숫자를 입력하세요.</p><div class=c id=b><input maxlength=1 inputmode=numeric><input maxlength=1 inputmode=numeric><span id=d>7</span><span>4</span></div><button id=e>코드 보내기</button>`, "page [#a #b #d #e]"],
   ["칸 뒤에 @example.com", `<h1>이메일 확인</h1><p>h*****@example.com과 맞는지 확인할게요.</p><div class=c id=a><input id=b style="width:200px"><span id=d>@example.com</span></div><button id=e>코드 받기</button>`, "page [#b #d #e]"],
   ["보안 문자가 함께 있는 로그인", `<h1>로그인</h1><form id=a>${ID}${PW}<div class=captcha id=b style="width:300px;height:80px;background:#ddd">보안 문자</div><button id=e>로그인</button></form>`, "page [#a #b #e]"],
@@ -84,22 +84,24 @@ const LOGINS = [
   ["회원 정보를 고치려고 다시 묻는 비밀번호", asks("회원정보 수정", pw(), "확인", "<p>hong@example.com</p>"), false],
   ["파일 비밀번호", asks("파일", box("이메일", "email") + pw("파일 비밀번호"), "받기"), false],
 ];
-const browser = await chromium.launch({ executablePath: findBrowser() || undefined, headless: true, args: linux });
+const browser = await launchChrome();
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 700 } });
   for (const [name, body, want] of PAGES) {
     if (only && !name.includes(only)) continue;
     const page = await ctx.newPage(); await page.setContent(head(body)); await sleep(60);
     const st = await page.evaluate(STATE_JS);
-    let got = st.step === "screen" ? "page" : st.step === "none" ? (st.asks ? "asks" : "rest") : st.step + " " + st.fields.map((x) => x.label).join(" / ") + (st.told ? " | " + st.told : "");
+    const [, kind, sels] = /^(.*?) \[(.*)\]$/.exec(want) || [, want, ""], called = (fid) => st.fields.find((x) => x.fid === fid)?.label;
+    let got = st.step === "screen" ? "page" : st.asks ? "asks" : "rest";
+    if (kind.startsWith("login") && st.login && !st.hard) got = "login " + [st.login.user, st.login.pass].filter(Boolean).map(called).join(" / ");
     if (/^(rest|asks)$/.test(want)) got = st.step !== "none" && st.few && !st.hard ? (st.asks ? "asks" : "rest") : got;
     if (st.pending && !want.startsWith("page")) got += " (바쁨)";
-    if (want.startsWith("page [")) {
-      const part = await page.evaluate(AIM_JS(false)), must = want.slice(6, -1).split(" ").filter(Boolean);
+    if (want.endsWith("]")) {
+      const part = await page.evaluate(AIM_JS(false)).catch((e) => ({ x: 0, y: 0, w: 1280, h: 700, bad: e.message.split("\n")[0] })), must = sels.split(" ").filter(Boolean);
       // What a phone of 374 x 464 points shows: at least 9 px of the page's 15 px letters, all of what is needed in sight.
       const k = Math.min(1.15, 374 / (part.w + 16), 464 / (part.h + 16)), lost = [];
-      for (const sel of must) { const r = await page.$eval(sel, (e) => { const g = document.createRange(); g.selectNodeContents(e); const q = (e.tagName === "P" ? g : e).getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; }); if (r[0] < part.x - 2 || r[1] < part.y - 2 || r[2] > part.x + part.w + 2 || r[3] > part.y + part.h + 2) lost.push(sel); }
-      if (got === "page") got = lost.length ? "밖에 있음: " + lost.join() : k < 0.6 ? "작게 나옴 ×" + k.toFixed(2) : want;
+      for (const sel of must) { const r = await page.$eval(sel, (e) => { const g = document.createRange(); g.selectNodeContents(e); const q = (/^(P|H1)$/.test(e.tagName) ? g : e).getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; }); if (r[0] < part.x - 2 || r[1] < part.y - 2 || r[2] > part.x + part.w + 2 || r[3] > part.y + part.h + 2) lost.push(sel); }
+      if (got === kind) got = part.bad ? "크게 보여 주지 못함: " + part.bad : lost.length ? "밖에 있음: " + lost.join() : k < 0.6 ? "작게 나옴 ×" + k.toFixed(2) : want;
     }
     check("화면 고르기 · " + name, got !== want && `${got} (맞는 답: ${want})`);
     await page.close();
@@ -162,7 +164,7 @@ await new Promise((r) => site.listen(0, "0.0.0.0", r));
 const SITE = `http://127.0.0.1:${site.address().port}`; OTHER = `http://localhost:${site.address().port}`;
 const env = { ...process.env, NOD_DIR: DIR, NOD_NO_TUNNEL: "1", NOD_PORT: String(47000 + Math.floor(Math.random() * 900)) };
 if (!process.env.E2E_HEADED) env.NOD_HEADLESS = "1";
-if (linux.length) env.NOD_NO_SANDBOX = "1";
+if (process.platform === "linux") env.NOD_NO_SANDBOX = "1";
 const daemon = spawn(process.execPath, [join(ROOT, "src/daemon.mjs")], { env, stdio: "ignore" });
 const cli = (...args) => new Promise((res) => {
   const c = spawn(process.execPath, [join(ROOT, "cli/nod.mjs"), ...args], { env });
@@ -184,10 +186,12 @@ async function way(name, path, f) {
     await need("사이트 탭", () => (page = pb.contexts()[0].pages().filter((x) => x.url() === SITE + path).at(-1)));
     p = await (await phones.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage(); await p.goto(link);
     const vis = (s) => p.isVisible(s), h = { p, page, id, link, vis,
-      card: () => need("카드가 안 뜸", () => vis("#s-card")), live: () => need("실제 화면이 안 뜸", async () => (await vis("#s-screen")) && (await p.isHidden("#shot-wait"))), done: (ms = 9000) => need("끝났다고 하지 않음", () => vis("#s-done"), ms),
-      login: async (pw) => { const i = p.locator("#card-fields input"); await i.nth(0).fill("hong"); await i.nth(1).fill(pw); await p.click("#card-go"); },
-      // What stands in red, and in gray, on whichever screen is there.
-      say: () => p.evaluate(() => { const a = [...document.querySelectorAll("#card-alert,#screen-alert")].find((e) => e.offsetParent && e.textContent), t = document.getElementById("card-told"); return { red: a && !a.classList.contains("calm") ? a.textContent : "", gray: [a && a.classList.contains("calm") ? a.textContent : "", t.offsetParent ? t.textContent : ""].join("") }; }),
+      live: () => need("실제 화면이 안 뜸", async () => (await vis("#s-screen")) && (await p.isHidden("#shot-wait"))), done: (ms = 9000) => need("끝났다고 하지 않음", () => vis("#s-done"), ms),
+      // What stands in the box already is taken out first.
+      write: async (sel, text) => { await need(sel + " 이(가) 안 보임", () => page.isVisible(sel)); await h.tap(sel); for (let n = (await page.inputValue(sel)).length; n > 0; n--) await p.keyboard.press("Backspace"); await p.keyboard.type(text); await need(sel + "에 안 들어감", async () => (await page.inputValue(sel)) === text, 4000); },
+      login: async (pw) => { await h.write("[name=user_id]", "hong"); await h.write("[name=user_pw]", pw); await h.tap("form button"); },
+      // What stands in red, and in gray, above the picture.
+      say: () => p.evaluate(() => { const a = document.getElementById("screen-alert"), t = a.offsetParent ? a.textContent : "", calm = a.classList.contains("calm"); return { red: calm ? "" : t, gray: calm ? t : "" }; }),
       zoom: () => p.evaluate(() => { const i = document.getElementById("shot-img").getBoundingClientRect(), b = document.getElementById("shot").getBoundingClientRect(); return [i.width / b.width, i.left - b.left, i.top - b.top].map((x) => Math.round(x * 50) / 50); }),
       async spot(sel, frame) {
         const rect = (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2, r.x, r.y]; };
@@ -232,26 +236,26 @@ for (const [name, path, copied, value] of [["문자 전체를 복사해도 번�
     await live(); await sleep(400); if (await vis("#paste")) return "칸을 누르기 전에 단추가 보임"; await tap("form input"); await need("단추가 안 보임", () => vis("#paste")); await p.click("#paste");
     await need("값이 안 들어감", async () => (await page.$$eval("form input", (a) => a.map((e) => e.value).join(""))) === value); if (!(await typer())) return "자판이 닫힘"; await tap("#go"); await done();
   });
-await way("칸을 잠그고 오래 확인하는 사이트: 재촉하지 않고, 틀리면 빨갛게, 되면 저절로 끝남", "/slow", async ({ p, card, login, say, done }) => {
-  await card(); await login("bad"); const t0 = Date.now(); let seen = "";
-  while (Date.now() - t0 < 4800) { const s = await say(); if (s.red) return "답이 오기 전에 빨간 글: " + s.red; seen = (await p.locator("#card-fields input").count()) !== 2 ? "칸이 바뀜" : seen; await sleep(80); }
-  if (seen) return seen;
+await way("칸을 잠그고 오래 확인하는 사이트: 재촉하지 않고, 틀리면 빨갛게, 되면 저절로 끝남", "/slow", async ({ page, live, login, say, vis, zoom, done }) => {
+  await live(); await login("bad"); const t0 = Date.now(), there = String(await zoom());
+  while (await page.isDisabled("form button")) { const s = await say(); if (s.red) return "답이 오기 전에 빨간 글: " + s.red; if (await vis("#s-done")) return "답이 오기 전에 끝났다고 함"; if (String(await zoom()) !== there) return "기다리는 동안 보던 자리가 바뀜"; await sleep(80); }
+  if (Date.now() - t0 < 4000) return "(대조) 사이트가 칸을 잠그지 않음";
   if (!(await red(say, NO, 8000))) return "틀렸다는 말이 안 나옴";
   await login("good"); await done(14000);
 });
-for (const [name, path] of [["곧 사라지는", "/fade"], ["지웠다가 똑같이 다시 나오는", "/again"]]) await way(`${name} 오류 말도 다시 보낼 때까지 빨갛게 남음`, path, async ({ card, login, say }) => {
-  await card(); for (let i = 1; i < 3; i++) { await login("bad" + i); if (!(await red(say, NO, 6000))) return i + "번째에 안 나옴"; await sleep(2200); if (!(await say()).red.includes(NO)) return i + "번째: 2초 뒤에 사라짐"; }
+for (const [name, path] of [["곧 사라지는", "/fade"], ["지웠다가 똑같이 다시 나오는", "/again"]]) await way(`${name} 오류 말도 다시 보낼 때까지 빨갛게 남음`, path, async ({ live, login, say }) => {
+  await live(); for (let i = 1; i < 3; i++) { await login("bad" + i); if (!(await red(say, NO, 6000))) return i + "번째에 안 나옴"; await sleep(2200); if (!(await say()).red.includes(NO)) return i + "번째: 2초 뒤에 사라짐"; }
 });
-await way("늘 적혀 있는 주의는 회색, 새로 나온 오류는 빨강", "/warned", async ({ card, login, say }) => {
-  await card(); const a = await say(); if (a.red || !a.gray.includes("5번")) return "처음: " + JSON.stringify(a);
+await way("늘 적혀 있는 주의는 화면에서만 보이고, 새로 나온 오류는 빨강", "/warned", async ({ live, login, say, spot }) => {
+  await live(); await sleep(1000); const a = await say(); if (a.red || a.gray || !(await spot(".warning")).in) return "처음: " + JSON.stringify(a);
   await login("bad"); if (!(await red(say, NO))) return "오류가 안 나옴: " + JSON.stringify(await say());
 });
-await way("로그인 뒤 약관 동의가 남으면 끝내지 않고, 동의하면 끝남", "/terms", async ({ card, login, live, tap, vis, done }) => {
-  await card(); await login("good"); await live(); await sleep(4500); if (await vis("#s-done")) return "동의가 남았는데 끝났다고 함";
+await way("로그인 뒤 약관 동의가 남으면 끝내지 않고, 동의하면 끝남", "/terms", async ({ page, login, live, tap, vis, done }) => {
+  await live(); await login("good"); await need("약관", () => page.isVisible("#ok")); await sleep(4500); if (await vis("#s-done")) return "동의가 남았는데 끝났다고 함";
   await tap("#ok"); await done();
 });
-await way("검색 칸이 있는 첫 화면에서 저절로 끝나고, '아직 안 끝났어요'를 누르면 화면이 다시 보임", "/home", async ({ p, card, login, live, done, vis }) => {
-  await card(); await login("good"); await done(); await p.click("#done-undo"); await live(); await sleep(4000);
+await way("검색 칸이 있는 첫 화면에서 저절로 끝나고, '아직 안 끝났어요'를 누르면 화면이 다시 보임", "/home", async ({ p, login, live, done, vis }) => {
+  await live(); await login("good"); await done(); await p.click("#done-undo"); await live(); await sleep(4000);
   if (!(await vis("#s-screen")) || !(await p.isHidden("#shot-wait"))) return "화면이 안 돌아옴";
 });
 await way("점 위의 투명한 칸을 누르면 숫자 자판이 뜨고 들어감", "/pin", async ({ p, page, live, tap }) => {
@@ -267,8 +271,8 @@ await way("화면을 덮고 뜨는 결제창 안의 할 일이 크게 보임", "
   await sleep(3000); const z = await zoom(); // what was enlarged before is not what counts
   if (z[0] < 1.8 || !(await spot("#no", "#w")).in) return "결제창 안이 크게 안 보임 " + z;
 });
-await way("알림 창으로 틀렸다고 하고 처음으로 돌려보내면, 왜 돌아왔는지 로그인 칸 위에 남음", "/back", async ({ p, page, live, tap, card, say, login, done }) => {
-  page.on("dialog", () => {}); await live(); await sleep(400); await tap("#c"); await p.keyboard.type("111111"); await tap("#go"); await card();
+await way("알림 창으로 틀렸다고 하고 처음으로 돌려보내면, 왜 돌아왔는지 로그인 칸 위에 남음", "/back", async ({ p, page, live, tap, say, login, done }) => {
+  page.on("dialog", () => {}); await live(); await sleep(400); await tap("#c"); await p.keyboard.type("111111"); await tap("#go"); await need("로그인 화면으로 안 돌아감", () => page.isVisible("[name=user_pw]"));
   if (!(await red(say, "인증번호가 맞지 않습니다", 3000))) return "까닭이 안 보임: " + JSON.stringify(await say());
   await login("good"); await done();
 });
@@ -298,16 +302,16 @@ await way("알림 창의 안내는 회색으로 남고, 틀렸다는 말은 빨�
 await way("답이 늦은 사이트: 기다린다고 알려 주고, 답이 오면 저절로 끝남", "/think", async ({ p, live, tap, say, done }) => {
   await live(); await tap("#c"); await p.keyboard.type("482913"); await tap("#go"); if (!(await until(async () => (await say()).gray.includes("기다리고"), 6000))) return "기다린다는 말이 없음: " + JSON.stringify(await say()); await done(12000);
 });
-await way("새로 뜬 로그인 창에서 취소하면 끝났다고 하지 않음", "/shop", async ({ p, page, live, tap, on, card, vis }) => {
-  await live(); await tap("#go"); on(await need("로그인 창", () => pb.contexts()[0].pages().find((x) => x.url() === SITE + "/pop"))); await card(); await p.click("#card-screen"); await live(); await tap("#no"); on(page); await sleep(6000);
+await way("새로 뜬 로그인 창에서 취소하면 끝났다고 하지 않음", "/shop", async ({ page, live, tap, spot, on, vis }) => {
+  await live(); await tap("#go"); on(await need("로그인 창", () => pb.contexts()[0].pages().find((x) => x.url() === SITE + "/pop"))); await need("로그인 창이 휴대폰에 안 옴", () => vis("#keep")); await live(); await need("취소 단추가 휴대폰 화면 밖에 있음", async () => (await spot("#no")).in, 8000); await tap("#no"); on(page); await sleep(6000);
   if (await vis("#s-done")) return "취소했는데 끝났다고 함";
 });
-for (const [name, path] of [["다른 주소의 오류 화면", "/failed"], ["로그인 뒤에 남은 여섯 자리 칸", "/next"]]) await way(`${name}을 끝났다고 하지 않음`, path, async ({ card, login, live, vis }) => {
-  await card(); await login("good"); await live(); await sleep(5000); if (await vis("#s-done")) return "끝났다고 함";
+for (const [name, path] of [["다른 주소의 오류 화면", "/failed"], ["로그인 뒤에 남은 여섯 자리 칸", "/next"]]) await way(`${name}을 끝났다고 하지 않음`, path, async ({ page, login, live, vis }) => {
+  await live(); await login("good"); await need("다음 화면", async () => !(await page.$("[name=user_pw]"))); await live(); await sleep(5000); if (await vis("#s-done")) return "끝났다고 함";
 });
-await way("다시 그려지며 칸이 잠깐 사라져도 카드가 멈추지 않음", "/blink", async ({ p, card, login, vis }) => {
-  await card(); await need("두 칸", async () => (await p.locator("#card-fields input").count()) === 2); await sleep(600); await login("bad");
-  if (!(await until(async () => (await vis("#s-screen")) || !(await p.isDisabled("#card-go")), 14000))) return "단추가 잠긴 채 멈춤";
+await way("다시 그려지며 칸이 잠깐 사라져도 멈추지 않고 다시 넣을 수 있음", "/blink", async ({ page, live, login }) => {
+  const both = async () => { await live(); await need("두 칸", () => page.isVisible("[name=user_pw]")); await sleep(1500); }; // until the picture stands still again
+  await both(); await login("bad"); await need("다시 그려지지 않음", async () => (await page.inputValue("[name=user_id]")) === ""); await both(); await login("again");
 });
 await way("읽을 수 없는 페이지는 있는 그대로 보여 주고, 사람이 끝을 알림", "/odd", async ({ p, page, live, tap, done }) => {
   await live(); await tap("[name=user_id]"); await p.keyboard.type("hong"); await need("값이 안 들어감", async () => (await page.inputValue("[name=user_id]")) === "hong"); await p.click("#screen-done"); await done();

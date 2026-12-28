@@ -4,6 +4,33 @@
 
 What changes for people who use nod, from 2.7.10 on. For earlier versions see the [commits](https://github.com/hyunjae-labs/nod/commits/main).
 
+## [2.8.2] - 2026-12-29
+
+**You now see the site's own page from the start, and typing on it from a computer's keyboard works as it should: Backspace, the arrows, select all.**
+
+### What was wrong
+
+For a login nod drew two boxes of its own. On some sites the phone switched between them and the page while you were typing, and where a site takes the password only from a keypad on its page, such as Culture Land, the login failed even with the right password. In ego lite, iCloud Passwords kept Backspace and the arrows to itself as long as its list was open.
+
+### How it is fixed
+
+- nod's own login boxes are gone. The site's page is there at once, enlarged where you type. "Sign in automatically next time" stands below it.
+- Backspace and Enter work also when a password manager holds on to those keys, and its window no longer lies over the next box.
+- New with a computer's keyboard: the arrows, Home, End, Delete, Tab and select all. A box that has the cursor already can be typed into without a click.
+- When you tap a box again on the letters in it, the cursor goes behind that word, so that Backspace has something to erase.
+- When a site opens a keypad of its own, you see all of it, down to its delete key, with a note that you enter and erase there.
+- If the page goes to another site while you type, nothing more is typed until you have tapped a box there.
+- A message such as "wrong password" no longer covers the boxes you need again.
+- When Cloudflare is slow to give a new address, after the installation or a restart of the computer, nod keeps waiting for it instead of starting over. If you have Tailscale, the link comes through it meanwhile, now also when port 8443 is taken.
+
+### Changed
+
+- The phone's saved passwords can no longer be filled in from the keyboard. A copied password goes in with "Paste".
+
+### How to update
+
+In a terminal, run `claude plugin marketplace update` and then `claude plugin update nod@clauder` (`nod@nod` if you installed it from this repository). The next time Claude uses nod in a new session, it brings the program up to date.
+
 ## [2.8.1] - 2026-12-26
 
 **In ego lite the phone's keyboard no longer closes in payment windows, and two fingers enlarge the picture wherever they are on the screen.**

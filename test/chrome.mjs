@@ -11,6 +11,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cftExe, fetchBrowser } from "../src/fetchbrowser.mjs";
 import { findBrowser, killProfile } from "../src/browser.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = mkdtempSync(join(tmpdir(), "nod-chrome-")), REAL = !!process.env.E2E_REAL_CHROME;
@@ -108,7 +109,7 @@ try {
   daemon.kill(); await sleep(800); daemon = start();
   check("nod가 다시 켜져도 원래 크롬이 다시 붙음", await until(async () => /user's Chrome: connected/.test((await cli("status")).out), 40000));
 
-  phones = await chromium.launch({ executablePath: findBrowser() || cft, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
+  phones = await launchChrome({ otherwise: cft });
   const phone = await (await phones.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined })).newPage();
   await phone.goto(link);
   const live = async () => { await phone.waitForSelector("#s-screen:not([hidden])", { timeout: 20000 }); const ok = await phone.waitForFunction(() => document.getElementById("shot-wait").hidden, null, { timeout: 15000 }).then(() => true, () => false); await sleep(1000); return ok; };

@@ -9,7 +9,8 @@ import { mkdtempSync, rmSync, readFileSync, readdirSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findBrowser, killProfile } from "../src/browser.mjs";
+import { killProfile } from "../src/browser.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = mkdtempSync(join(tmpdir(), "nod-saved-"));
@@ -77,13 +78,11 @@ const cli = (...args) => new Promise((res) => {
   c.on("exit", (code) => { said += out; res({ code, out }); });
 });
 await until(async () => { const r = await cli("status"); return r.code === 0 && !r.out.includes("starting"); }, 90000);
-const browser = await chromium.launch({ executablePath: findBrowser() || undefined, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
+const browser = await launchChrome();
 const results = [];
 const check = (name, ok, extra = "") => { results.push(!!ok); console.log(`${ok ? "PASS" : "FAIL"} ${name}${!ok && extra ? " · " + String(extra).slice(0, 400) : ""}`); };
 const ask = async (url, ...more) => { const r = await cli("ask", "--why", "시험", "--open", url, "--no-wait", ...more); return { ...r, link: (r.out.match(/https?:\/\/\S+#k=\S+/) || [])[0], id: (r.out.match(/nod wait (\S+)/) || [])[1] }; };
 const phone = async (link) => { const ctx = await browser.newContext({ locale: "ko-KR", ...devices["iPhone 13"], defaultBrowserType: undefined }); await ctx.addInitScript(() => { const W = WebSocket; window.WebSocket = class extends W { constructor(...a) { super(...a); window.line = this; } }; }); const p = await ctx.newPage(); await p.goto(link); return p; };
-const card = (p) => p.waitForSelector("#s-card:not([hidden])", { timeout: 15000 });
-const fill = async (p, vals) => { const i = p.locator("#card-fields input"); for (let n = 0; n < vals.length; n++) await i.nth(n).fill(vals[n]); };
 const wait = (id) => cli("wait", id, "--timeout", "40");
 // On the site's own page, as a finger does it: a tap on the picture, then the phone's keyboard.
 let pages = null;
@@ -94,31 +93,33 @@ const tap = async (p, sel) => {
   await sleep(300); const i = await p.locator("#shot-img").boundingBox(); await p.touchscreen.tap(i.x + at[0] * i.width, i.y + at[1] * i.height); await sleep(350);
 };
 const write = async (p, sel, text) => { await tap(p, sel); await p.keyboard.type(text); await sleep(150); };
+const fill = async (p, user, pw) => { await write(p, "#em", user); await write(p, "#pw", pw); };
 const saved = async () => JSON.parse((await cli("saved", "--json")).out);
 
-async function onTheCard() {
-  let a = await ask(A + "/login"), p = await phone(a.link); await card(p);
+async function plainLogin() {
+  await attach();
+  let a = await ask(A + "/login"), p = await phone(a.link); await live(p);
   check("저장 칸은 처음에 꺼져 있음", await p.isVisible("#keep") && !(await p.isChecked("#keep")));
-  await fill(p, [USER, PASS]); await p.click("#card-go");
+  await fill(p, USER, PASS); await tap(p, "button");
   check("체크하지 않으면 로그인은 되고 저장은 안 됨", (await wait(a.id)).code === 0 && (await saved()).length === 0);
 
   // The phone still shows the finished link: the next one, tapped in the same tab, must show its own page.
   await p.waitForSelector("#s-done:not([hidden])");
   check("끝난 화면에 어느 사이트의 언제 일인지 보임", (await p.textContent("#done-what")).includes(new URL(A).host));
   a = await ask(B + "/otp-login"); await p.goto(a.link).catch(() => {});
-  check("끝난 화면이 떠 있는 탭에서 새 링크를 열면 새 일이 나옴", await card(p).then(async () => (await p.textContent("#s-card .host")).replace(/\u200b/g, "") === new URL(B).host, () => false)); await cli("cancel", a.id);
+  check("끝난 화면이 떠 있는 탭에서 새 링크를 열면 새 일이 나옴", await live(p).then(async () => (await p.textContent("#s-screen .host")).replace(/\u200b/g, "") === new URL(B).host, () => false)); await cli("cancel", a.id);
   const old = (x) => x.replace(/\/[\w-]+#/, "/#"); // links given by an older version share one address
-  a = await ask(A + "/login"); await p.goto(old(a.link)); await card(p); await fill(p, [USER, PASS]); await p.click("#card-go"); await p.waitForSelector("#s-done:not([hidden])", { timeout: 15000 });
+  a = await ask(A + "/login"); await p.goto(old(a.link)); await live(p); await fill(p, USER, PASS); await tap(p, "button"); await p.waitForSelector("#s-done:not([hidden])", { timeout: 15000 });
   a = await ask(B + "/login"); await p.evaluate((h) => { location.hash = h; }, new URL(a.link).hash);
-  check("주소가 같은 옛 링크에서도 새 일이 나옴", await card(p).then(async () => (await p.textContent("#s-card .host")).replace(/\u200b/g, "") === new URL(B).host, () => false)); await cli("cancel", a.id);
+  check("주소가 같은 옛 링크에서도 새 일이 나옴", await live(p).then(async () => (await p.textContent("#s-screen .host")).replace(/\u200b/g, "") === new URL(B).host, () => false)); await cli("cancel", a.id);
 
-  good = NEW; a = await ask(A + "/login"); p = await phone(a.link); await card(p);
-  await fill(p, [USER, PASS]); await p.check("#keep"); await p.click("#card-go");
-  await until(async () => (await p.textContent("#card-alert")).includes("맞지 않"));
+  good = NEW; a = await ask(A + "/login"); p = await phone(a.link); await live(p);
+  await fill(p, USER, PASS); await p.check("#keep"); await tap(p, "button");
+  await until(async () => (await p.textContent("#screen-alert")).includes("맞지 않"));
   check("틀린 비밀번호는 체크해도 저장되지 않음", (await saved()).length === 0);
   good = PASS;
   check("다시 넣을 때 체크가 그대로 남아 있음", await p.isChecked("#keep"));
-  await fill(p, [USER, PASS]); await p.click("#card-go");
+  await fill(p, USER, PASS); await tap(p, "button");
   await p.waitForSelector("#s-done:not([hidden])", { timeout: 15000 });
   check("끝나면 다음부터 자동이라고 알려 줌", (await p.textContent("#s-done")).includes("자동으로 로그인"));
   await wait(a.id);
@@ -156,22 +157,21 @@ async function onTheCard() {
   a = await ask(A + "/news"); check("소식 받기 칸에 아이디를 넣지 않음", a.link && got.length === n); await cli("cancel", a.id);
   a = await ask(A + "/login", "--no-saved"); check("--no-saved면 링크를 줌", a.link && got.length === n); await cli("cancel", a.id);
 
-  a = await ask(C + "/id"); p = await phone(a.link); await card(p); await fill(p, [USER]); await p.click("#card-go");
-  await p.waitForSelector("#card-fields input[type=password]", { timeout: 15000 });
-  await fill(p, [PASS]); await p.check("#keep"); await p.click("#card-go"); await wait(a.id);
+  a = await ask(C + "/id"); p = await phone(a.link); await live(p); await write(p, "#em", USER); await tap(p, "button");
+  await write(p, "#pw", PASS); await p.check("#keep"); await tap(p, "button"); await wait(a.id);
   n = got.length; a = await ask(C + "/id");
   check("아이디와 비밀번호가 따로인 사이트도 자동", !a.link && got[n]?.em === USER && got[n + 1]?.pw === PASS, a.out);
 
   good = NEW; n = got.length; a = await ask(A + "/login");
   check("비밀번호가 바뀌었으면 한 번만 해 보고 링크를 줌", a.link && /did not take the saved login/.test(a.out) && got.length === n + 1, a.out);
-  p = await phone(a.link); await card(p);
-  check("휴대폰에도 이유가 보임", (await p.textContent("#card-alert")).includes("저장된 비밀번호"));
+  p = await phone(a.link); await live(p);
+  check("휴대폰에도 이유가 보임", (await p.textContent("#screen-alert")).includes("저장된 비밀번호"));
   await cli("cancel", a.id); n = got.length; a = await ask(A + "/login");
   check("틀린 것은 다시 시도하지 않음", a.link && got.length === n);
-  p = await phone(a.link); await card(p); await fill(p, [USER, NEW]); await p.click("#card-go"); await wait(a.id);
+  p = await phone(a.link); await live(p); await fill(p, USER, NEW); await tap(p, "button"); await wait(a.id);
   a = await ask(A + "/login"); check("새 비밀번호를 넣으면 다시 자동", !a.link && a.code === 0, a.out);
 
-  a = await ask(A + "/login", "--no-saved"); p = await phone(a.link); await card(p); await fill(p, [USER, NEW]); await p.uncheck("#keep"); await p.click("#card-go"); await wait(a.id);
+  a = await ask(A + "/login", "--no-saved"); p = await phone(a.link); await live(p); await fill(p, USER, NEW); await p.uncheck("#keep"); await tap(p, "button"); await wait(a.id);
   check("체크를 끄면 저장된 것이 지워짐", !(await saved()).some((x) => x.site === A));
   check("forget으로 지움", /deleted 1/.test((await cli("forget", new URL(C).host)).out) && (await saved()).length === 0);
 
@@ -196,8 +196,6 @@ async function onThePage() {
   check("직접 친 로그인도 저장되어 다음에는 링크 없이 됨", l.length === 1 && l[0].site === A && !a.link && a.code === 0 && got[n]?.em === "someone" && got[n].pw === PASS, a.out + JSON.stringify(l));
   a = await ask(A + "/mail", "--no-saved"); p = await phone(a.link); await live(p); await p.uncheck("#keep"); await write(p, "#em", "someone"); await write(p, "#pw", PASS); await tap(p, "button"); await wait(a.id);
   check("직접 칠 때 체크를 끄면 저장된 것이 지워짐", (await saved()).length === 0);
-  a = await ask(A + "/login"); p = await phone(a.link); await card(p); await p.check("#keep"); await p.click("#card-screen"); await live(p);
-  check("카드에서 켠 체크가 사이트 화면으로 옮겨도 켜져 있음", await p.isChecked("#keep")); await cli("cancel", a.id);
   a = await ask(C + "/id2"); p = await phone(a.link); await live(p);
   check("아이디만 묻는 화면에는 저장 칸이 없음", !(await p.isVisible("#keep")));
   await write(p, "#em", USER); await tap(p, "button"); await p.waitForSelector("#keep", { timeout: 15000 }); await p.check("#keep"); await write(p, "#pw", PASS); await tap(p, "button");
@@ -257,7 +255,7 @@ async function theTickAtTheEnd() {
 
 try {
   const part = process.argv[2];
-  if (!part || part === "card") await onTheCard();
+  if (!part || part === "card") await plainLogin();
   good = PASS;
   if (!part || part === "page") await onThePage();
   if (!part || part === "only") await onlyWhatWorked();

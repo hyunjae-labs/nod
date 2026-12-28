@@ -24,10 +24,11 @@ const lookup = (host, opts, cb) => resolver.resolve4(host, (err, addrs) => {
   if (opts?.all) return cb(null, addrs.map((a) => ({ address: a, family: 4 })));
   cb(null, addrs[0], 4);
 });
-// A new address takes about 10 seconds to appear in DNS. Asking any ordinary DNS server before that makes it remember
+// A new address takes about 10 seconds to appear in DNS, on some days many minutes: a new tunnel would only begin the
+// wait anew. Asking any ordinary DNS server before that makes it remember
 // "no such address" for up to a minute, also for a phone on the same network. So first ask the servers that hold the
 // record themselves (they remember nothing), and nobody else until it is there.
-export async function inDns(host, { limit = 45000, servers, blind = 15000 } = {}) {
+export async function inDns(host, { limit = 900000, servers, blind = 15000 } = {}) {
   const t0 = Date.now(), direct = new dnsPromises.Resolver({ timeout: 2000, tries: 1 });
   try {
     if (!servers) {
@@ -270,7 +271,9 @@ export class Tunnel extends EventEmitter {
 
 // The way in when Cloudflare cannot be used: Tailscale, if the user already has it with HTTPS. Reachable only from the
 // user's own devices, through nobody else's server. Never set up or asked for by nod.
-const TS_PORT = 8443;
+// The first of these that is free, or ours already: something may be served on one, by the user or by a nod that was killed.
+const TS_PORTS = [8443, 8444, 8445, 8446];
+export const freePort = (web, name, target) => TS_PORTS.find((p) => { const w = web?.[`${name}:${p}`]; return !w || w.Handlers?.["/"]?.Proxy === target; });
 function tailscale() {
   if (process.env.NOD_NO_TAILSCALE) return null;
   const win = process.platform === "win32";
@@ -288,11 +291,10 @@ export async function openBackup(dir, port, log = () => {}) {
     // Only when a phone is on the same Tailscale network right now: otherwise the link could not be opened.
     if (st.BackendState !== "Running" || !name || !Object.values(st.Peer || {}).some((p) => p.Online && /^(iOS|android)$/i.test(p.OS))) return null;
     const target = `http://127.0.0.1:${port}`, now = await ts(exe, "serve", "status", "--json");
-    const web = JSON.parse(now || "{}").Web?.[`${name}:${TS_PORT}`];
-    if (web && web.Handlers?.["/"]?.Proxy !== target) return null; // the user serves something of their own there
-    if (!web && (await ts(exe, "serve", "--bg", `--https=${TS_PORT}`, target)) === null) return null;
-    writeFileSync(join(dir, "backup.json"), JSON.stringify({ target, name }));
-    const url = `https://${name}:${TS_PORT}`;
+    const all = JSON.parse(now || "{}").Web, at = freePort(all, name, target);
+    if (!at || (!all?.[`${name}:${at}`] && (await ts(exe, "serve", "--bg", `--https=${at}`, target)) === null)) return null;
+    writeFileSync(join(dir, "backup.json"), JSON.stringify({ target, name, port: at }));
+    const url = `https://${name}:${at}`;
     for (let i = 0; i < 20; i++) { if (await getHealth(url, true)) { log("backup way in is ready (Tailscale)"); return url; } await sleep(1000); }
   } catch {}
   await closeBackup(dir);
@@ -304,8 +306,8 @@ export async function closeBackup(dir) {
   try { b = JSON.parse(readFileSync(file, "utf8")); } catch { return; }
   const exe = tailscale();
   if (exe) {
-    const web = JSON.parse((await ts(exe, "serve", "status", "--json")) || "{}").Web?.[`${b.name}:${TS_PORT}`];
-    if (web?.Handlers?.["/"]?.Proxy === b.target) await ts(exe, "serve", `--https=${TS_PORT}`, "off");
+    const at = b.port || TS_PORTS[0], web = JSON.parse((await ts(exe, "serve", "status", "--json")) || "{}").Web?.[`${b.name}:${at}`];
+    if (web?.Handlers?.["/"]?.Proxy === b.target) await ts(exe, "serve", `--https=${at}`, "off");
   }
   rmSync(file, { force: true });
 }

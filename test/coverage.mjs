@@ -7,7 +7,8 @@ import { mkdtempSync, rmSync, readFileSync, existsSync, readdirSync } from "node
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { findBrowser, killProfile } from "../src/browser.mjs";
+import { killProfile } from "../src/browser.mjs";
+import { launchChrome } from "./launch.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const DIR = mkdtempSync(join(tmpdir(), "nod-cov-"));
@@ -27,6 +28,11 @@ const P = {
   "/tiles": `<h3>신호등이 있는 칸을 모두 고르세요</h3><div class=captcha id=g style="display:grid;grid-template-columns:repeat(3,90px);gap:4px">${[...Array(9)].map((_, n) => `<div class=t id=t${n} style="height:90px;background:hsl(${n * 40} 60% 70%)" onclick="this.classList.toggle('on')"></div>`).join("")}</div><button id=ok onclick="window.picked=[...document.querySelectorAll('.on')].map(e=>e.id).join();${OK}">확인</button>`,
   "/slide": `<p>밀어서 퍼즐을 맞추세요</p><div class=captcha style="position:relative;width:300px;height:50px;background:#eee"><div id=k style="position:absolute;left:0;top:0;width:50px;height:50px;background:#36f"></div></div><script>let d=null;const k=document.getElementById('k');k.onmousedown=e=>{d=e.clientX;window.steps=0};onmousemove=e=>{if(d!==null){k.style.left=Math.max(0,Math.min(250,e.clientX-d))+'px';window.steps++}};onmouseup=()=>{if(d===null)return;d=null;window.left=parseInt(k.style.left);if(Math.abs(window.left-180)<12){${OK}}else k.style.left=0}</script>`,
   "/keypad": `<label for=pw>비밀번호</label><input id=pw type=password readonly><div id=secure_keypad style="display:grid;grid-template-columns:repeat(4,70px);gap:6px;margin-top:20px"></div><button id=ok onclick="window.pin=document.getElementById('pw').value;${OK}">확인</button><script>const n=[..."0123456789"].sort(()=>Math.random()-.5);document.getElementById('secure_keypad').innerHTML=n.map(c=>'<canvas width=70 height=60 data-n='+c+'></canvas>').join('');document.querySelectorAll('canvas').forEach(c=>{const g=c.getContext('2d');g.font='28px sans-serif';g.fillText(c.dataset.n,26,40);c.onclick=()=>{document.getElementById('pw').value+=c.dataset.n}})</script>`,
+  // A password manager with its list open: it takes every key that writes nothing, before the page hears of it.
+  "/eaten": `<script>for(const n of ["keydown","keypress","keyup"])addEventListener(n,(e)=>{if(e.isTrusted&&e.key.length>1){e.preventDefault();e.stopImmediatePropagation();window.eaten=(window.eaten||0)+1}},true)</script><form onsubmit="event.preventDefault();window.sent=u.value+'/'+m.value;${OK.replace(/"/g, "&quot;")}"><input id=u name=userId placeholder=아이디 autofocus style="width:300px;height:40px"><br><br><input id=m type=email placeholder=이메일 style="width:300px;height:40px"><br><br><input type=password id=w><button>로그인</button></form>`,
+  "/keys": `<form onsubmit="event.preventDefault();window.sent=u.value+'/'+m.value;${OK.replace(/"/g, "&quot;")}"><input id=u name=userId placeholder=아이디 autofocus style="width:300px;height:40px"><br><br><input id=m type=email placeholder=이메일 style="width:300px;height:40px"><br><br><input type=password id=w><button>로그인</button></form>`,
+  // TransKey on phone pages: the box is locked the moment it has the cursor, and only the keypad on the page fills it.
+  "/transkey": `<form onsubmit="event.preventDefault();window.sent=u.value+'/'+w.value;${OK.replace(/"/g, "&quot;")}"><input id=u name=userId placeholder=아이디><br><br><input id=w type=password placeholder=비밀번호 data-tk-kbdtype=qwerty onfocus="mtk.onKeyboard(this)"><br><br><button id=ok>로그인</button></form><div id=pad class=transkey_div style="display:none;width:480px;height:330px;background:#eee;position:absolute;left:16px;top:190px">${"abc⌫".split("").map((c) => `<span data-k="${c}" onclick="w.value='${c}'==='⌫'?w.value.slice(0,-1):w.value+'${c}'" style="position:absolute;width:70px;height:60px;background:#ddd;${c === "⌫" ? "right:10px;bottom:10px" : "top:20px;left:" + (10 + 90 * "abc".indexOf(c)) + "px"}">${c}</span>`).join("")}<b data-k=end onclick="pad.style.display='none'" style="position:absolute;left:10px;bottom:10px;width:120px;height:60px;background:#48f">입력완료</b></div><script>window.mtk={onKeyboard(e){e.blur();e.disabled=true;pad.style.display="block"}}</script>`,
   "/paylink": `<p>결제하기</p><a id=go target=_blank href="/paypop">결제창 열기</a>`,
   "/paypop": `<label for=c>카드번호</label><input id=c inputmode=numeric><button id=ok onclick="window.close()">결제</button>`,
   "/frame-same": `<h3>결제</h3><iframe id=pay src="/card" style="width:330px;height:330px;border:0"></iframe>`,
@@ -34,6 +40,8 @@ const P = {
   "/card": `<label for=no>카드번호</label><br><input id=no inputmode=numeric><br><br><select id=bank aria-label=카드사><option>고르세요<option>국민<option>신한</select><br><br><input type=password id=cvc size=4><button id=ok onclick="document.title=[no.value,bank.value,cvc.value].join('/')">결제</button>`,
   "/rich": `<label for=s>국가</label><select id=s><option value="">고르세요<option value=kr>대한민국<option value=us>미국</select><br><br><label for=d>생년월일</label><input type=date id=d><br><br><label><input type=checkbox id=c> 동의합니다</label><br><br><label><input type=radio name=r id=r1>하나</label> <label><input type=radio name=r id=r2>둘</label><script>s.onchange=()=>window.ch=(window.ch||0)+1;d.onchange=()=>window.dch=1</script>`,
   "/text": `<select><option>1</select><br><br><input id=t placeholder=이름 style="width:300px"><br><br><textarea id=u></textarea>`,
+  // iCloud Passwords as it is: a window of the extension, open below the box with the cursor, over the next one. (srcdoc: the address is only written there. Chrome lets go of a tab that really has the frame of another extension in it.)
+  "/autofill": `<style>input{display:block;width:300px;height:44px;margin:0 0 14px;box-sizing:border-box}</style><form onsubmit="event.preventDefault();window.sent=u.value+'/'+w.value;${OK.replace(/"/g, "&quot;")}"><input id=u name=userId placeholder=아이디 value="oldname"><input id=w type=password placeholder=비밀번호><button>로그인</button></form><script>addEventListener("focusin",(e)=>{document.querySelector("[data-ext]")?.remove();if(!e.target.matches("input"))return;const r=e.target.getBoundingClientRect(),d=document.createElement("div");d.dataset.ext=1;d.style.cssText="position:fixed;z-index:2147483647;width:260px;height:72px;background:#ddd;left:"+r.left+"px;top:"+(r.bottom+2)+"px";d.attachShadow({mode:"open"}).innerHTML='<iframe srcdoc="autofill" src="chrome-extension://pejdijmoenmkgeppbflobdenhhabjlaj/completion_list.html" style="width:100%;height:100%;border:0"></iframe>';d.addEventListener("click",()=>window.hitExt=1);setTimeout(()=>document.body.append(d),80)})</script>`,
   "/gesture": `<select><option>1</select><div id=h style="width:200px;height:80px;background:#fc9;margin:20px 0">길게 누르기</div><div style="height:1800px;background:linear-gradient(#fff,#99f)"></div><button id=b onclick="window.hit=1">맨 아래</button><script>let t;h.onmousedown=()=>t=Date.now();h.onmouseup=()=>window.held=Date.now()-t</script>`,
   "/qr": `<h3>QR 코드를 찍어 로그인하세요</h3><svg width=200 height=200>${[...Array(100)].map((_, n) => (n * 7919) % 3 ? "" : `<rect x=${(n % 10) * 20} y=${Math.floor(n / 10) * 20} width=20 height=20 />`).join("")}</svg>`,
   "/file": `<label>사진 <input type=file id=f></label><button id=x onclick="document.getElementById('m').click()">여러 장</button><input type=file multiple id=m style="display:none"><script>const r=(e,k)=>e.onchange=async()=>{window[k]=await Promise.all([...e.files].map(async f=>f.name+':'+f.size+':'+new Uint8Array(await crypto.subtle.digest('SHA-1',await f.arrayBuffer())).join('')))};r(f,'one');r(m,'many')</script>`,
@@ -59,7 +67,7 @@ const cli = (...args) => new Promise((res) => {
   c.on("exit", (code) => res({ code, out }));
 });
 const kit = process.env.PHONE_ENGINE === "webkit";
-const browser = kit ? await webkit.launch() : await chromium.launch({ executablePath: findBrowser() || undefined, headless: true, args: process.platform === "linux" ? ["--no-sandbox"] : [] });
+const browser = kit ? await webkit.launch() : await launchChrome();
 await need("daemon", async () => (await cli("status")).code === 0, 60000);
 const control = JSON.parse(readFileSync(join(DIR, "control.json"), "utf8"));
 const pb = await chromium.connectOverCDP(`http://127.0.0.1:${(await (await fetch(`http://127.0.0.1:${control.port}/api/cdp`, { headers: { authorization: "Bearer " + control.token } })).json()).port}`);
@@ -78,10 +86,8 @@ async function kind(name, path, f) {
     await p.goto(r.out.match(/https?:\/\/\S+#k=\S+/)[0]);
     const h = {
       p, site, id,
-      card: () => need("카드가 안 뜸", () => p.isVisible("#s-card")),
       live: () => need("화면이 안 뜸", async () => (await p.isVisible("#s-screen")) && (await p.isHidden("#shot-wait"))),
       done: (ms) => need("완료로 안 넘어감", () => p.isVisible("#s-done"), ms || 9000),
-      go: () => p.click("#card-go"),
       // the spot on the phone's picture where an element of the site is
       async spot(sel, pg = site, frame) {
         // Measured in the page itself: Playwright's own boundingBox sometimes never returns for another site's frame.
@@ -116,19 +122,17 @@ async function kind(name, path, f) {
   await site?.close().catch(() => {});
 }
 
-await kind("아이디 먼저, 비밀번호는 다음 화면", "/two", async ({ p, card, go, done }) => {
-  await card();
-  if ((await p.textContent("#card-go")) !== "다음") throw new Error("버튼이 '다음'이 아님");
-  await p.fill("#card-fields input", "me"); await go();
-  await need("비밀번호 칸", () => p.isVisible("#card-fields input[type=password]"));
-  await p.fill("#card-fields input", "pw"); await go(); await done();
+await kind("아이디 먼저, 비밀번호는 다음 화면", "/two", async ({ p, site, live, tap, done }) => {
+  await live(); await tap("#id"); await p.keyboard.type("me", { delay: 30 }); await tap("button");
+  await need("비밀번호 칸", () => site.isVisible("#pw")); await sleep(900);
+  await tap("#pw"); await p.keyboard.type("pw", { delay: 30 }); await need("비밀번호", async () => (await site.inputValue("#pw")) === "pw"); await tap("button"); await done();
 });
 await kind("인증번호 6칸으로 나뉜 화면", "/otp6", async ({ p, site, live, tap, done }) => {
   await live(); await sleep(400); await tap("#b input"); await p.keyboard.type("492817", { delay: 40 });
   await need("번호가 그대로 안 들어감", async () => (await site.evaluate(() => window.code)) === "492817"); await done();
 });
-await kind("휴대폰 앱 승인 기다리기", "/approve", async ({ p, card, go, live, done }) => {
-  await card(); await p.fill("#card-fields input", "pw"); await go(); await live();
+await kind("휴대폰 앱 승인 기다리기", "/approve", async ({ p, live, tap, done }) => {
+  await live(); await tap("#pw"); await p.keyboard.type("pw", { delay: 30 }); await tap("button");
   await need("안내", async () => (await p.textContent("#hint-text")).includes("앱에서 승인")); await sleep(2500);
   if (await p.isVisible("#s-done")) throw new Error("승인 전에 끝났다고 함");
   await done(12000);
@@ -146,7 +150,7 @@ await kind("휴대폰용이 아닌 넓은 사이트", "/wide", async ({ live, ta
 await kind("처음부터 있던 Welcome 은 끝난 증거가 아님", "/notice", async ({ p, site, live, tap, done }) => {
   await live(); await tap("#agree"); await sleep(5500);
   if (await p.isVisible("#s-done")) throw new Error("동의만 했는데 끝났다고 함");
-  // A number nod knows nothing about: asked for on the site's own page, not on a card.
+  // A number nod knows nothing about: asked for on the site's own page.
   await need("여권번호 칸", () => site.$("input[name=num]")); await sleep(1500); await live();
   await tap("input[name=num]"); await p.keyboard.type("M1234"); await need("값이 안 들어감", async () => (await site.inputValue("input[name=num]")) === "M1234");
   await tap("form button"); await done();
@@ -200,6 +204,46 @@ await kind("한글 입력", "/text", async ({ p, site, live, tap }) => {
     await c.send("Input.insertText", { text: "안" }); await p.keyboard.type("녕"); await sleep(500);
     if ((await site.inputValue("#u")) !== "안녕") throw new Error("조합 방식: " + (await site.inputValue("#u")));
   }
+});
+await kind("지우기: 이미 쓰던 칸의 글자를 다시 눌러도 지워짐", "/text", async ({ p, site, live, tap }) => {
+  await live(); await tap("#t"); await p.keyboard.type("me ab1234", { delay: 30 }); await need("입력", async () => (await site.inputValue("#t")) === "me ab1234"); await sleep(300);
+  // right on the letters: a finger there would put the cursor in front of what is to be taken out
+  const on = async (px) => { const b = await site.$eval("#t", (e) => { const r = e.getBoundingClientRect(); return [r.left, r.top + r.height / 2, innerWidth, innerHeight]; }), i = await p.locator("#shot-img").boundingBox(); await p.touchscreen.tap(i.x + (b[0] + px) / b[2] * i.width, i.y + b[1] / b[3] * i.height); await sleep(450); };
+  await on(38); await p.keyboard.press("Backspace"); await p.keyboard.press("Backspace"); await need("낱말 끝에서 안 지워짐", async () => (await site.inputValue("#t")) === "me ab12");
+  await on(5); await p.keyboard.press("Backspace"); await need("앞 낱말에서 안 지워짐", async () => (await site.inputValue("#t")) === "m ab12");
+});
+await kind("확장 프로그램의 자동 완성 창이 다음 칸을 덮어도 치고 지워짐", "/autofill", async ({ p, site, live, tap, done }) => {
+  await live(); await tap("#u"); await sleep(400);
+  for (let i = 0; i < 7; i++) await p.keyboard.press("Backspace"); await p.keyboard.type("kim", { delay: 30 });
+  await tap("#w"); await need("비밀번호 칸에 자판이 안 뜸", () => p.evaluate(() => document.activeElement.id === "typer"));
+  await p.keyboard.type("pw12", { delay: 30 }); await p.keyboard.press("Backspace"); await need("값", async () => (await site.inputValue("#u")) + "/" + (await site.inputValue("#w")) === "kim/pw1");
+  if (await site.evaluate(() => window.hitExt)) throw new Error("확장 프로그램의 창을 누름");
+  await tap("button"); await done();
+});
+await kind("사이트의 키패드로만 들어가는 비밀번호: 지우는 법까지 안내", "/transkey", async ({ p, site, live, tap, spot, done }) => {
+  await live(); const hint = () => p.textContent("#hint-text");
+  await need("안내가 없음", async () => (await hint()).includes("키패드"));
+  await tap("#u"); await p.keyboard.type("kimm", { delay: 30 }); await p.keyboard.press("Backspace");
+  await tap("#w"); await need("키패드", () => site.isVisible("#pad")); await p.keyboard.press("Backspace"); await sleep(300);
+  if (!(await p.isVisible("#hint-text")) || !(await hint()).includes("지우기")) throw new Error("백스페이스를 눌렀는데 안내가 없음: " + (await hint()));
+  const inSight = async () => { const [x, y] = await spot('[data-k="⌫"]'), b = await p.locator("#shot").boundingBox(); return x > b.x + 8 && x < b.x + b.width - 8 && y > b.y + 8 && y < b.y + b.height - 8; };
+  await live(); await need("키패드의 지우기가 화면 밖에 있음", inSight, 5000); await sleep(400);
+  for (const k of ["a", "b", "c", "⌫"]) await tap(`[data-k="${k}"]`);
+  await need("키패드 값: " + (await site.inputValue("#w")), async () => (await site.inputValue("#u")) + "/" + (await site.inputValue("#w")) === "kim/ab"); await tap("[data-k=end]"); await sleep(900); await tap("#ok"); await done();
+});
+for (const [name, path] of [["", "/keys"], [" (암호 관리 프로그램이 그 키를 가져가도)", "/eaten"]]) await kind("컴퓨터 자판: 지우기·방향키·Home·End·전체 선택·Enter" + name, path, async ({ p, site, live, tap, done }) => {
+  const v = async (want, what) => need(what + ": " + (await site.inputValue("#u")), async () => (await site.inputValue("#u")) === want, 4000), keys = async (...l) => { for (const k of l) { await p.keyboard.press(k); await sleep(60); } };
+  await live(); await sleep(500);
+  // The page has put the cursor into the box by itself: typed without a tap.
+  await p.keyboard.type("abcdef", { delay: 50 }); await v("abcdef", "누르지 않고 침");
+  await keys("Backspace", "Backspace"); await v("abcd", "지우기");
+  await keys("ArrowLeft", "ArrowLeft", "Backspace"); await v("acd", "왼쪽 두 번 뒤 지우기"); await p.keyboard.type("X"); await v("aXcd", "그 자리에 침");
+  await keys("Home", "Delete"); await v("Xcd", "Home, Delete"); await keys("End", "Backspace", "ArrowLeft", "ArrowRight", "Backspace"); await v("X", "End, 오른쪽");
+  await p.keyboard.type("한글"); await keys("Backspace"); await v("X한", "한글 지우기");
+  await keys("Meta+a", "Backspace"); await v("", "전체 선택 뒤 지우기"); await p.keyboard.type("kim", { delay: 30 });
+  await tap("#m"); await p.keyboard.type("a@bcd", { delay: 30 }); await keys("Backspace", "Backspace"); await need("이메일 칸: " + (await site.inputValue("#m")), async () => (await site.inputValue("#m")) === "a@b", 4000);
+  if (path === "/eaten" && !((await site.evaluate(() => window.eaten)) > 5)) throw new Error("시험 페이지가 키를 가져가지 않음");
+  await keys("Enter"); await done(); if ((await site.evaluate(() => window.sent)) !== "kim/a@b") throw new Error("보낸 값 " + (await site.evaluate(() => window.sent)));
 });
 await kind("길게 누르기·스크롤", "/gesture", async ({ p, site, live, drag, tap, spot }) => {
   await live(); await sleep(300); const [x, y] = await spot("#h"); await p.mouse.move(x, y); await p.mouse.down(); await sleep(1300); await p.mouse.up();
