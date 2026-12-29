@@ -78,6 +78,9 @@ jobs:
       - name: failures seen in real use
         if: always() && matrix.part == 3
         run: node test/reliability.mjs
+      - name: cut off, late, two at once
+        if: always() && matrix.part == 3
+        run: node test/late.mjs
       - name: install, restart, update, uninstall
         if: always() && matrix.part == 3
         run: node test/install.mjs

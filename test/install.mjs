@@ -30,8 +30,10 @@ try {
   const t0 = Date.now();
   const r = node("install");
   check("설치 명령 하나로 설치되고 켜짐", r.status === 0 && /installed and running/.test(r.stdout), `${Date.now() - t0} ms · ${(r.stdout + r.stderr).trim().split("\n").slice(-2)[0]}`);
+  const p0 = pid();
   const twice = node("install");
   check("켜져 있는 위에 다시 설치해도 켜짐", twice.status === 0 && /installed and running/.test(twice.stdout), (twice.stdout + twice.stderr).trim().split("\n").slice(-2)[0]);
+  check("다시 설치하면 새로 켜진 것이 돎", pid() !== p0);
   const st = own("status");
   check("설치된 nod 명령이 동작", st.status === 0, (st.stdout + st.stderr).trim().split("\n")[0]);
   const ask = own("ask", "--why", "test", "--open", "http://127.0.0.1:9/", "--no-wait");

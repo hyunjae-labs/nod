@@ -53,12 +53,14 @@ const online = () => new Promise((res) => {
   req.on("error", () => res(false));
   req.end();
 });
-function getHealth(url, ownDns = false) {
+export function getHealth(url, ownDns = false, ask = request) {
   return new Promise((res) => {
-    const req = request(url + "/health", { ...(ownDns ? {} : { lookup }), timeout: 5000, headers: { "cache-control": "no-store" } }, (r) => {
+    const req = ask(url + "/health", { ...(ownDns ? {} : { lookup }), timeout: 5000, headers: { "cache-control": "no-store" } }, (r) => {
       let body = "";
       r.on("data", (d) => (body += d));
       r.on("end", () => res(r.statusCode === 200 && body.startsWith("nod ")));
+      r.on("error", () => res(false)); // cut off half-way: neither "end" nor an error of the request
+      r.on("close", () => res(false));
     });
     req.on("timeout", () => req.destroy());
     req.on("error", () => res(false));
@@ -146,12 +148,23 @@ export class Tunnel extends EventEmitter {
     // shows a firewall window that nobody at the computer clicks away.
     this.protocol = "http2";
     this.failures = 0;
+    this.firstWait = 5000;
     this.file = join(dir, "tunnel.json");
     this.logFile = join(dir, "tunnel.log");
   }
 
   async start() {
-    this.bin = await ensureCloudflared(this.dir, this.log);
+    // Without internet for a moment (just after logon, say) it cannot be fetched: tried again, more and more rarely.
+    for (let n = 0; !this.bin; n++) {
+      try { this.bin = await ensureCloudflared(this.dir, this.log); } catch (e) {
+        const wait = Math.min(600000, this.firstWait * 2 ** n);
+        this.lastError = "no-program";
+        this.log(`cloudflared could not be had (${e.message}); again in ${wait} ms`);
+        this.emit("down", this.lastError);
+        await sleep(wait);
+        if (this.stopped) return;
+      }
+    }
     if (!(await this.adopt())) await this.launch();
     this.watch = setInterval(() => this.check(), 15000);
     this.watch.unref?.();
@@ -264,6 +277,7 @@ export class Tunnel extends EventEmitter {
 
   // The daemon stopping for an update leaves the tunnel running; uninstall stops it.
   stop({ keep = true } = {}) {
+    this.stopped = true;
     clearInterval(this.watch);
     if (!keep) this.kill();
   }
@@ -271,9 +285,9 @@ export class Tunnel extends EventEmitter {
 
 // The way in when Cloudflare cannot be used: Tailscale, if the user already has it with HTTPS. Reachable only from the
 // user's own devices, through nobody else's server. Never set up or asked for by nod.
-// The first of these that is free, or ours already: something may be served on one, by the user or by a nod that was killed.
+// The one of these that is ours already, or the first that is free: something may be served on one, by the user or by a nod that was killed.
 const TS_PORTS = [8443, 8444, 8445, 8446];
-export const freePort = (web, name, target) => TS_PORTS.find((p) => { const w = web?.[`${name}:${p}`]; return !w || w.Handlers?.["/"]?.Proxy === target; });
+export const freePort = (web, name, target) => { const at = (p) => web?.[`${name}:${p}`]; return TS_PORTS.find((p) => at(p)?.Handlers?.["/"]?.Proxy === target) ?? TS_PORTS.find((p) => !at(p)); };
 function tailscale() {
   if (process.env.NOD_NO_TAILSCALE) return null;
   const win = process.platform === "win32";
@@ -290,6 +304,7 @@ export async function openBackup(dir, port, log = () => {}) {
     const name = st.CertDomains?.[0];
     // Only when a phone is on the same Tailscale network right now: otherwise the link could not be opened.
     if (st.BackendState !== "Running" || !name || !Object.values(st.Peer || {}).some((p) => p.Online && /^(iOS|android)$/i.test(p.OS))) return null;
+    if (!keptBackup(dir, port)) await closeBackup(dir); // one for an earlier port, before its note is written over
     const target = `http://127.0.0.1:${port}`, now = await ts(exe, "serve", "status", "--json");
     const all = JSON.parse(now || "{}").Web, at = freePort(all, name, target);
     if (!at || (!all?.[`${name}:${at}`] && (await ts(exe, "serve", "--bg", `--https=${at}`, target)) === null)) return null;
@@ -300,16 +315,23 @@ export async function openBackup(dir, port, log = () => {}) {
   await closeBackup(dir);
   return null;
 }
+// The address of the way in that an earlier run of nod opened to this port and did not close, or null.
+export function keptBackup(dir, port) {
+  try { const b = JSON.parse(readFileSync(join(dir, "backup.json"), "utf8")); return b.name && b.target === `http://127.0.0.1:${port}` ? `https://${b.name}:${b.port || TS_PORTS[0]}` : null; } catch { return null; }
+}
+// True when nothing of ours is open any more. While Tailscale does not answer, the note of it stays for the next time.
 export async function closeBackup(dir) {
   const file = join(dir, "backup.json");
   let b;
-  try { b = JSON.parse(readFileSync(file, "utf8")); } catch { return; }
+  try { b = JSON.parse(readFileSync(file, "utf8")); } catch { return true; }
   const exe = tailscale();
   if (exe) {
-    const at = b.port || TS_PORTS[0], web = JSON.parse((await ts(exe, "serve", "status", "--json")) || "{}").Web?.[`${b.name}:${at}`];
-    if (web?.Handlers?.["/"]?.Proxy === b.target) await ts(exe, "serve", `--https=${at}`, "off");
+    const at = b.port || TS_PORTS[0], now = await ts(exe, "serve", "status", "--json");
+    if (now === null) return false;
+    if (JSON.parse(now || "{}").Web?.[`${b.name}:${at}`]?.Handlers?.["/"]?.Proxy === b.target && (await ts(exe, "serve", `--https=${at}`, "off")) === null) return false;
   }
   rmSync(file, { force: true });
+  return true;
 }
 
 export function stopTunnel(dir) {

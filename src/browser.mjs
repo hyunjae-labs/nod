@@ -120,17 +120,25 @@ export class Browser extends EventEmitter {
   // sign-in, for one). False: it cannot be had here, use an installed browser the older way.
   async withExtension() {
     if (await this.bridge.answers()) { this.port = this.bridge.address; return true; }
+    // Not under the hands of whoever works in the installed browser now; when that is not open, there is nothing to lose.
+    if (this.older && !this.starting && !(this.port && (await answers(this.port)))) this.tryAgain();
     if (this.older) return false;
     await (this.launching ||= this.launch().finally(() => { this.launching = null; }));
     if (this.bridge.ext) this.port = this.bridge.address;
     return !!this.bridge.ext;
   }
+  // An installed browser has to do: for good when there is no build for this computer, else for a while.
+  makeDo(forGood = false) {
+    this.older = true;
+    this.againAt = forGood ? Infinity : Date.now() + 600000;
+  }
+  tryAgain() { if (this.older && Date.now() > this.againAt) this.older = false; }
   async launch() {
     // Still running from before nod was restarted: its extension comes back by itself.
     if (!this.launched && profileRuns(this.profile) && (await this.bridge.ready(8000))) return;
     this.launched = true;
     let exe = process.env.NOD_CFT;
-    try { exe ||= await fetchBrowser(this.dir); } catch { this.older = true; return; } // no build, or no way to get it
+    try { exe ||= await fetchBrowser(this.dir); } catch (e) { return this.makeDo(e.message === "NO_BROWSER_BUILD"); }
     const ext = join(this.dir, "extension");
     writeExtension(ext, this.bridge);
     await stopProfile(this.profile);
@@ -148,13 +156,14 @@ export class Browser extends EventEmitter {
     const child = spawn(exe, [...args, "about:blank"], { stdio: "ignore", detached: true });
     child.on("error", () => {});
     child.unref();
-    if (!(await this.bridge.ready(20000))) { await stopProfile(this.profile); this.older = true; return; }
+    // It runs, but a busy computer (just started, say) can take longer.
+    if (!(await this.bridge.ready(20000)) && !(profileRuns(this.profile) && (await this.bridge.ready(40000)))) { await stopProfile(this.profile); return this.makeDo(); }
     if (process.env.NOD_DEBUG || process.env.NOD_HEADLESS) writeFileSync(join(this.profile, "DevToolsActivePort"), this.bridge.address + "\n"); // tests look inside
   }
-  // This browser does not update itself. Only called when nobody is using it.
-  async update(log) {
+  // This browser does not update itself. Only while nobody uses it (idle): asked again after the download, which takes a while.
+  async update(log, idle) {
     if (this.older || !this.bridge || process.env.NOD_CFT || !existsSync(cftExe(this.dir) || "")) return;
-    const got = await fetchBrowser(this.dir, log, { newer: true, swap: async () => { this.port = 0; this.root?.close(); this.root = null; await stopProfile(this.profile); this.bridge.drop(); } });
+    const got = await fetchBrowser(this.dir, log, { newer: true, swap: async () => { if (!idle()) throw new Error("it is in use again; later"); this.port = 0; this.root?.close(); this.root = null; await stopProfile(this.profile); this.bridge.drop(); } });
     if (got) log("browser updated");
   }
 
@@ -350,6 +359,8 @@ export class Tab extends EventEmitter {
     const r = [...(this.under || [])].findLast(([, r]) => r.page && r.first - 500 < since);
     if (r) this.upTo(r[0]);
   }
+  // Is something the page asked for after that moment still under way? However long it takes, unlike quiet().
+  waits(since) { return [...(this.under?.values() || [])].some((r) => !r.frame && r.at >= since); }
   // Since when the next page is on its way (0: it is not). Until it is there, this one answers nothing it is asked.
   get leaving() { const at = [...(this.under?.values() || [])].filter((r) => r.page).map((r) => r.first); return at.length ? Math.min(...at) : 0; }
   // The end of a frame from another site (an advert, a card company) is reported to that frame only: not waited for long.

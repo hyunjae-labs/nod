@@ -13,11 +13,11 @@ import { K, newKey } from "./keys.mjs";
 import { Browser, UsersChrome, writeExtension } from "./browser.mjs";
 import { Bridge } from "./bridge.mjs";
 import { OTHERS, OtherBrowser, toolOf } from "./others.mjs";
-import { Tunnel, openBackup, closeBackup } from "./tunnel.mjs";
+import { Tunnel, openBackup, keptBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS, LOGIN_JS, AIM_JS, ROOM_JS, KEY_JS } from "./page.mjs";
 
-export const VERSION = "2.8.2";
+export const VERSION = "2.8.3";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -205,9 +205,17 @@ function onDialog(s, cdp, d) {
   // Aside says yes to a site's question by itself, at once: the person at least gets to know what was asked.
   if (d.answered) return void push(s, { t: "notice", text: "사이트가 물었어요: “{0}” 브라우저가 ‘확인’으로 넘어갔어요.", with: [text] }).catch(() => {});
   if (d.type === "beforeunload") return void cdp.send("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
-  s.dialog = { cdp, ask: { t: "ask", text, prompt: d.type === "prompt", value: String(d.defaultPrompt || "").slice(0, 300) }, timer: setTimeout(() => answer(s, false), DIALOG) };
-  push(s, s.dialog.ask).catch(() => {});
+  // Numbered, so that a late answer to one question is never taken for another. Not counted: nod may have been restarted.
+  s.dialog = { cdp, ask: { t: "ask", n: randomBytes(6).toString("base64url"), text, prompt: d.type === "prompt", value: String(d.defaultPrompt || "").slice(0, 300) }, timer: setTimeout(() => answer(s, false), DIALOG) };
+  putQuestion(s).catch(() => {});
 }
+function putQuestion(s) {
+  if (s.phone?.open) (s.phone.asked ||= []).push(s.dialog.ask.n);
+  return push(s, s.dialog.ask);
+}
+// Which question an answer belongs to. A phone page from before the numbers shows one question after the other and
+// answers each once: its answers belong to the questions in the order they went out on this connection.
+const answered = (conn, msg) => msg.n ?? conn.asked?.shift();
 function answer(s, ok, text) {
   const d = s.dialog;
   if (!d) return;
@@ -217,15 +225,24 @@ function answer(s, ok, text) {
   if (s.joining) { s.joining = false; if (s.phone?.open && !s.done) sendState(s).catch((e) => log("state failed: " + e.message)); }
 }
 
-async function tabOf(s) {
-  if (s.cdp && !s.cdp.closed) return s.cdp;
-  const cdp = await browserOf(s).attach(s.tab);
+// One connection per tab, also when a look at the page and the finger ask for it at the same moment: with two, every
+// event would come twice.
+function tabOf(s) {
+  if (s.cdp && !s.cdp.closed) return Promise.resolve(s.cdp);
+  if (s.attaching?.tab === s.tab) return s.attaching.done;
+  const mine = s.attaching = { tab: s.tab };
+  return (mine.done = attachTab(s).finally(() => { if (s.attaching === mine) s.attaching = null; }));
+}
+async function attachTab(s) {
+  const tab = s.tab, cdp = await browserOf(s).attach(tab);
+  if (s.tab !== tab) { cdp.close(); return tabOf(s); } // a login window opened or closed meanwhile
   s.cdp = cdp;
   cdp.on("Page.screencastFrame", (f) => onFrame(s, f).catch(() => {}));
   cdp.on("Page.javascriptDialogOpening", (d) => onDialog(s, cdp, d));
   cdp.on("Page.javascriptDialogClosed", () => { if (s.dialog?.cdp === cdp) { clearTimeout(s.dialog.timer); s.dialog = null; } });
   // "Choose a file" on the site: the phone's own picker is used instead of a window on the computer.
   cdp.on("Page.fileChooserOpened", (e) => {
+    s.up = null;
     s.chooser = { cdp, node: e.backendNodeId, multiple: e.mode === "selectMultiple" };
     push(s, { t: "file", multiple: s.chooser.multiple }).catch(() => {});
   });
@@ -328,6 +345,7 @@ const SENT = /보냈|보내 ?드|(발송|전송|로그인|인증|확인|등록|�
 const news = (t) => SENT.test(t) && !FAILED.test(t); // "we have sent the code": no complaint
 
 async function show(s, st, extra = {}) {
+  if (s.done) return;
   s.site = { url: st.url, host: st.host, title: st.title };
   s.shown = st.sig;
   const { sig, empty, step, fields, ready, url, pending, proof, few, words, size: _, auto, hard, since, alerts, asks, rich, login, ...view } = st;
@@ -351,9 +369,11 @@ async function show(s, st, extra = {}) {
   }
   view.aim = s.aim;
   view.back = !!(await earlier(s));
+  if (s.done) return; // "I'm done" was pressed meanwhile: the phone stays on that
   // The site's own window with a message is closed at once, so it is not on the picture: said beside it.
   await push(s, { t: "state", ...view, page: s.pageNo, moved, alert: s.said || st.alert, calm: s.said ? news(s.said) : st.calm, ...(s.said ? { note: s.said } : {}), ...extra });
   s.said = "";
+  if (s.done) return;
   // Only then the pictures: the phone covers the picture when it hears of the step, and a still page sends just one.
   await startLive(s);
   if (s.live) await places(s);
@@ -432,6 +452,7 @@ async function signIn(s) {
   if (!vault.any) return "";
   let sent = "", at = 0, sig = null, since = 0, before = "", from = "", site = null, userDone = false, both = false;
   const end = Date.now() + 40000;
+  let began = 0; // when the login was typed in
   const t = await tabOf(s);
   while (Date.now() < end) {
     await sleep(250);
@@ -451,6 +472,7 @@ async function signIn(s) {
       if (!boxes && !idOnly) { if (userDone && still < 8000) continue; return ""; }
       site = siteOf(st.url); before = st.alert; from = st.url; s.said = ""; both = !!boxes?.user;
       const list = idOnly ? [[s.kinds[st.login.user], item.user]] : [...(boxes.user && item.user && boxes.user.value !== item.user ? [[boxes.user, item.user]] : []), [boxes.pass, item.pass]];
+      began = Date.now();
       if (!(await typeIn(s, t, list, new URL(site).host))) return "";
       acted(s);
       if (idOnly) { userDone = true; sig = null; continue; }
@@ -461,7 +483,8 @@ async function signIn(s) {
     // and no word about the password, that is what the site wants.
     const wrong = alert && FAILED.test(alert);
     if ((boxes ? !!boxes.user === both || alert : alert && st.fields.filter((f) => f.kind === "password").length === 1) && (!st.hard || wrong)) {
-      if ((alert && still > 1000) || Date.now() - at > 12000) {
+      // Without a word from the site the login is wrong only when the site is no longer working on it.
+      if ((alert && still > 1000) || (Date.now() - at > 12000 && (alert || (!st.pending && t.quiet(800) && !t.waits(began))))) {
         await vault.spoil(site).catch(() => {});
         await t.eval(CLEAR_JS, 2000).catch(() => {});
         s.said = "저장된 비밀번호로는 로그인되지 않았어요. 지금 쓰는 비밀번호를 넣어 주세요.";
@@ -515,6 +538,7 @@ async function look(s) {
     s.misses = 0;
     return reopen(s);
   }
+  if (s.done) return;
   if (s.live && Date.now() - s.lastFrame >= 4000) film(s, s.cdp).catch(() => {});
   if (st.sig !== s.lastSig) { s.lastSig = st.sig; s.same = 0; s.sameAt = Date.now(); return; } // still changing
   s.same++;
@@ -554,6 +578,7 @@ async function look(s) {
 const followWindows = (s) => (s.following ||= follow(s).finally(() => { s.following = null; }));
 async function follow(s) {
   const all = await browserOf(s).targets();
+  if (s.done) return true;
   const child = all.find((t) => t.openerId === s.tab && t.targetId !== s.tab && (isWeb(t.url) || t.url === "about:blank") && !(s.seen ||= []).includes(t.targetId));
   let to = null;
   if (child) { s.entered = true; s.seen.push(child.targetId); (s.back ||= []).push(s.tab); to = child.targetId; }
@@ -799,7 +824,7 @@ async function sameSite(s, t, m) {
   return false;
 }
 
-async function handle(s, m) {
+async function handle(s, m, conn) {
   const t = await tabOf(s);
   switch (m.op) {
     case "keep":
@@ -897,7 +922,7 @@ async function handle(s, m) {
       else if (m.s) await t.send("Input.insertText", { text: String(m.s).slice(0, 1000) });
       return;
     case "file":
-      return upload(s, m);
+      return upload(s, m, conn);
     case "key":
       if (!s.live || !(await sameSite(s, t, m))) return;
       if (m.k === "Enter") { await noteLogin(s, t); acted(s); }
@@ -918,14 +943,16 @@ async function handle(s, m) {
 // A file or photo picked on the phone, in pieces: { i, n, name, data, end }. Kept in a private folder only until the
 // site has it (removed ten minutes after the link ends, and at every start).
 const UPLOADS = join(DIR, "uploads");
-async function upload(s, m) {
+async function upload(s, m, conn) {
   const c = s.chooser;
-  if (!c) return;
+  if (!c || !conn.open) return;
   if (m.cancel) { s.chooser = null; s.up = null; return; }
-  if (!s.up) s.up = { files: [], size: 0 };
+  // Cut off half-way, the phone sends everything again on its next connection.
+  if (s.up?.conn !== conn) s.up = { conn, files: [], size: 0 };
   if (!s.uploads) { s.uploads = join(UPLOADS, randomBytes(9).toString("hex")); mkdirSync(s.uploads, { recursive: true }); }
   const i = Number(m.i);
-  if (!Number.isInteger(i) || i < 0 || i > 20 || (i > 0 && !c.multiple)) return;
+  if (!Number.isInteger(i) || i < 0 || (i > 0 && !c.multiple)) return;
+  if (i > 20) { s.up = null; s.chooser = null; return push(s, { t: "notice", text: "파일은 한 번에 20개까지 올릴 수 있어요. 나눠서 올려 주세요." }); }
   if (!s.up.files[i]) {
     // eslint-disable-next-line no-control-regex
     const name = String(m.name || "file").normalize("NFC").replace(/[\u0000-\u001f<>:"/\\|?*]/g, "_").replace(/^\.+/, "_").slice(-100) || "file";
@@ -948,7 +975,11 @@ async function upload(s, m) {
 }
 
 // ---- phone connections -----------------------------------------------------------------------------------------
-const kindOf = (ua = "") => (/iPhone|iPad|Android|Macintosh|Windows|Linux/.exec(ua)?.[0] || "?").replace("Macintosh", "Mac") + " " + (/KAKAOTALK|Telegram|Line|CriOS|EdgiOS|FxiOS|SamsungBrowser|Edg|Firefox|Chrome/i.exec(ua)?.[0] || (/Safari/.test(ua) ? "Safari" : "in an app"));
+// The more telling name first: an Android phone calls itself Linux too, and an app's browser Chrome.
+const kindOf = (ua = "") => {
+  const first = (...names) => names.find((n) => ua.toLowerCase().includes(n.toLowerCase()));
+  return (first("iPhone", "iPad", "Android", "Macintosh", "Windows", "Linux") || "?").replace("Macintosh", "Mac") + " " + (first("KAKAOTALK", "Telegram", "Line/", "CriOS", "EdgiOS", "FxiOS", "SamsungBrowser", "EdgA", "Edg", "Firefox", "Chrome", "Safari") || "in an app").replace("/", "");
+};
 const hash = (v) => createHash("sha256").update(String(v)).digest("base64url");
 // Which internet connection a phone comes from, as a hash that means something for this one link only. The address is
 // Cloudflare's word (it replaces whatever a visitor claims); on any other way in it is unknown. Of an IPv6 address
@@ -1042,6 +1073,7 @@ function onPhone(conn) {
     const { seq, msg } = await K.open(cand.k, "p", conn.nonce, text);
     if (seq <= inSeq) return;
     inSeq = seq;
+    if (s && msg.op === "dialog") { answered(conn, msg); return; } // too late: that question is gone
     if (!s) { // 2. which phone
       if (msg.op !== "hello" || !/^[\w-]{20,64}$/.test(msg.device || "")) return conn.close(1008);
       const d = conn.device = hash(msg.device);
@@ -1057,7 +1089,7 @@ function onPhone(conn) {
       // Which kind of device, and four letters that tell whether it is the same one as before: enough to answer "who was that?".
       log(`phone joined (${origin(s.site?.url)}) from ${conn.kind || "?"}, device ${d.slice(0, 4)}`);
       if (s.done) return push(s, { t: "done", kept: !!s.keep?.on });
-      if (s.dialog) { s.joining = true; return push(s, s.dialog.ask); } // the page is stopped by its own question
+      if (s.dialog) { s.joining = true; return putQuestion(s); } // the page is stopped by its own question
       return sendState(s);
     }
     if (s.done) {
@@ -1078,7 +1110,7 @@ function onPhone(conn) {
     if (!alive(s)) return finish(s, "expired");
     s.last = Date.now();
     s.busy = true;
-    try { await handle(s, msg); } finally { s.busy = false; }
+    try { await handle(s, msg, conn); } finally { s.busy = false; }
   }
 
   conn.on("message", (text) => {
@@ -1088,9 +1120,11 @@ function onPhone(conn) {
         if (seq <= inSeq) return;
         inSeq = seq;
         if (msg.op === "ping") return push(s, { t: "pong" });
-        if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return; }
+        if (msg.op === "seen") { conn.under = Math.max(0, (conn.under || 0) - 1); return pumpFrames(s, conn); }
         if (msg.op === "away") { conn.away = msg.on === true; return; }
         if (msg.op !== "dialog") return;
+        const n = answered(conn, msg);
+        if (!s.dialog || n !== s.dialog.ask.n) return;
         own(s, conn);
         s.used = true;
         enter(s);
@@ -1110,6 +1144,7 @@ function onPhone(conn) {
     settle();
     if (s && s.phone === conn) { 
       s.phone = null;
+      s.up = null;
       s.hostShown = "";
       if (s.finger?.pressed && s.cdp) press(s.cdp, "mouseReleased", s.finger.x, s.finger.y, 0).catch(() => {});
       s.finger = null;
@@ -1132,10 +1167,16 @@ function authed(req) {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
+// Read to its end even when it is too long: only then does the answer arrive.
 async function body(req) {
-  let b = "";
-  for await (const c of req) { b += c; if (b.length > 1e5) break; }
-  try { return JSON.parse(b || "{}"); } catch { return {}; }
+  const parts = [];
+  let n = 0, o;
+  for await (const c of req) if ((n += c.length) <= 4e5) parts.push(c);
+  const text = Buffer.concat(parts).toString("utf8");
+  if (n > 4e5 || text.length > 1e5) throw Object.assign(new Error("too-long"), { status: 413 });
+  try { o = JSON.parse(text || "{}"); } catch {}
+  if (!o || typeof o !== "object") throw Object.assign(new Error("bad-request"), { status: 400 });
+  return o;
 }
 
 function json(res, code, obj) {
@@ -1151,8 +1192,9 @@ async function waitTunnel(ms) {
 }
 
 // The second way in (Tailscale, when the user has it), opened only while Cloudflare's does not work.
-let backup = null, opening = null;
-const useBackup = () => backup ? Promise.resolve(backup) : (opening ||= openBackup(DIR, phonePort, log).then((u) => (backup = u)).finally(() => { opening = null; }));
+// checked: it was seen working by this run of nod, not only found open from the one before.
+let backup = null, opening = null, checked = false, closeAt = 0;
+const useBackup = () => backup && checked ? Promise.resolve(backup) : (opening ||= openBackup(DIR, phonePort, log).then((u) => { if (u) { backup = u; checked = true; } return u; }).finally(() => { opening = null; }));
 
 // Links already given that no longer work: the agent's wait returns with the new one to pass on. (The phone's own
 // secret was stored for the old address, so the new one starts without.)
@@ -1166,6 +1208,32 @@ function moveLinks(url) {
   saveSessions();
 }
 
+// What is asked for the same tab at the same time goes one after the other: two at once would each make a link.
+const turns = new Map(); // tab -> the last one in the row
+function inTurn(tab, f) {
+  const p = (turns.get(tab) || Promise.resolve()).then(f), after = p.catch(() => {}).then(() => { if (turns.get(tab) === after) turns.delete(tab); });
+  turns.set(tab, after);
+  return p;
+}
+// The site's own alert or confirm window stops a page until it is answered, and while an agent works there nobody else
+// is there to do it. A question gets "cancel": OK is for the user to say. Often it opens only after the command that
+// pressed the button has ended, so the tab is looked after a little longer; the next command tells of it.
+const lookedAfter = new Map(); // tab -> { t, windows, later }
+async function lookAfter(b, tab) {
+  const old = lookedAfter.get(tab);
+  if (old && !old.t.closed) { clearTimeout(old.timer); return old; }
+  const t = await browserOf(b).attach(tab), w = { t, windows: old?.windows || [] };
+  t.on("Page.javascriptDialogOpening", (d) => {
+    if ([...sessions.values()].some((s) => s.tab === tab && s.cdp && !s.cdp.closed) || signing.has(tab)) return; // the person with the link answers
+    const ok = !!d.answered || /^(alert|beforeunload)$/.test(d.type);
+    w.windows.push({ type: d.type, text: String(d.message || "").slice(0, 300), ok });
+    if (!d.answered) t.send("Page.handleJavaScriptDialog", { accept: ok }).catch(() => {});
+  });
+  w.later = () => { clearTimeout(w.timer); w.timer = setTimeout(() => { t.close(); if (lookedAfter.get(tab) === w && !w.windows.length) lookedAfter.delete(tab); }, 10000).unref(); };
+  lookedAfter.set(tab, w);
+  await t.send("Page.enable", {}, 5000).catch(() => {});
+  return w;
+}
 const signing = new Map(); // tab -> a sign-in with a kept login that is going on
 let byHand = null;
 let usedAt = Date.now();
@@ -1185,14 +1253,16 @@ async function api(req, res, url) {
   }
   if (url.pathname === "/api/cdp" || url.pathname === "/api/by-hand" || url.pathname === "/api/page") {
     // While a person types in it, nobody new gets hold of the browser.
-    if (signing.size || [...sessions.values()].some((s) => !s.released && (alive(s) || s.done) && s.opened)) return json(res, 409, { error: "in-use" });
+    if (!(byHand && url.pathname === "/api/by-hand") && (signing.size || [...sessions.values()].some((s) => !s.released && (alive(s) || s.done) && s.opened))) return json(res, 409, { error: "in-use" });
   }
   if (url.pathname === "/api/by-hand" && req.method === "POST") {
     const b = await body(req);
     if (!isWeb(b.url)) return json(res, 400, { error: "bad-url" });
-    byHand = browser.byHand(b.url).finally(() => { byHand = null; });
-    await Promise.race([byHand, sleep(50 * 60000)]);
-    return json(res, 200, { ok: true });
+    // Asked again while the window is open: wait for that one. A second window would disturb the step in the first.
+    const again = !!byHand;
+    if (!byHand && !b.wait) byHand = browser.byHand(b.url).finally(() => { byHand = null; });
+    const open = !!byHand && (await Promise.race([byHand.then(() => false), sleep(Math.min(+b.timeout || 3000, 3000) * 1000).then(() => true)]));
+    return json(res, 200, { ok: true, open, again });
   }
   if (byHand && url.pathname !== "/api/status" && url.pathname !== "/api/wait") return json(res, 409, { error: "at-computer" });
   // The folder of the extension for the user's own Chrome, and whether Chrome has it.
@@ -1217,16 +1287,18 @@ async function api(req, res, url) {
       if (!r.ok) return json(res, 503, { error: "cannot-close" });
       return json(res, 200, { tab });
     }
-    const t = await browserOf(b).attach(tab.id);
+    // Its question waits for the person who gets the link.
+    if ([...sessions.values()].some((s) => s.dialog && s.tab === tab.id)) return json(res, 409, { error: "in-use" });
+    const w = await lookAfter(b, tab.id), { t } = w, windows = () => w.windows.splice(0);
     try {
       // A tab behind another one is not drawn, and some sites then never finish opening the next page.
       // That looks like a site that refuses us, so the tab comes to the front.
       await t.send("Page.bringToFront", {}, 5000).catch(() => {});
-      if (b.what === "shot") return json(res, 200, { tab, jpeg: (await t.send("Page.captureScreenshot", { format: "jpeg", quality: 80 })).data });
+      if (b.what === "shot") { const jpeg = (await t.send("Page.captureScreenshot", { format: "jpeg", quality: 80 })).data; return json(res, 200, { tab, jpeg, windows: windows() }); }
       const r = await t.send("Runtime.evaluate", { expression: b.what === "run" ? String(b.js) : "document.body ? document.body.innerText : ''", returnByValue: true, awaitPromise: true, userGesture: true });
-      if (r.exceptionDetails) return json(res, 200, { tab, failed: r.exceptionDetails.exception?.description || r.exceptionDetails.text });
-      return json(res, 200, { tab, value: r.result.value ?? null });
-    } finally { t.close(); }
+      if (r.exceptionDetails) return json(res, 200, { tab, failed: r.exceptionDetails.exception?.description || r.exceptionDetails.text, windows: windows() });
+      return json(res, 200, { tab, value: r.result.value ?? null, windows: windows() });
+    } finally { w.later(); }
   }
   // Which sites have a kept login (never the login itself), and forgetting them.
   if (url.pathname === "/api/saved") {
@@ -1250,48 +1322,7 @@ async function api(req, res, url) {
     let tab;
     try { tab = await pickTab(b); } catch (e) { return json(res, 503, why(e, b)); }
     if (!tab) return json(res, 404, { error: "no-tab", at: b.at });
-    const browser = browserOf(b);
-    // A window another page opened: it may close by itself, and that page is where to look then.
-    const all = await browser.targets().catch(() => []), opener = all.find((x) => x.targetId === all.find((y) => y.targetId === tab.id)?.openerId);
-    const popup = opener && { id: opener.targetId, url: opener.url };
-    // First with the login the user chose to keep; a link only for what is left. One at a time per tab.
-    await signing.get(tab.id);
-    let mine = null, got = "";
-    const handed = () => [...sessions.values()].find((x) => alive(x) && (x.tab === tab.id || x.back?.includes(tab.id)));
-    if (!b.noSaved && vault.any && !handed()) {
-      mine = { tab: tab.id, at: b.at || undefined, profile: b.profile, seen: [], waiters: [], done: false, site: { url: tab.url } };
-      const job = signIn(mine).catch((e) => (log("sign-in failed: " + e.message), ""));
-      signing.set(tab.id, job);
-      got = await job.finally(() => signing.delete(tab.id));
-      if (got) log(`saved login used for ${origin(mine.site.url || tab.url)}: ${got}`);
-      const now = (await browser.tabs().catch(() => [])).find((x) => x.id === tab.id);
-      if (now) Object.assign(tab, { url: now.url, title: now.title });
-      if (got === "done") { mine.cdp?.close(); return json(res, 200, { status: "done", saved: got, tab: { id: tab.id, url: tab.url, title: tab.title } }); }
-      if (got === "gone") { mine.cdp?.close(); return json(res, 200, { status: popup ? "closed" : "failed", reason: "tab-closed", worked: !!mine.acted, from: popup, at: b.at, tab: { id: tab.id, url: tab.url, title: tab.title } }); }
-      if (!mine.dialog) { mine.cdp?.close(); mine.cdp = null; }
-    }
-    for (let i = 0; tunnel && !tunnel.ready && i < 30 && tunnel.lastError !== "rate-limited"; i++) await sleep(500);
-    const base0 = !tunnel ? `http://127.0.0.1:${phonePort}` : tunnel.ready ? tunnel.url : (await useBackup()) || ((await waitTunnel(tunnel.lastError === "rate-limited" ? 0 : 45000)) ? tunnel.url : null);
-    if (!base0) return json(res, 503, { error: tunnel.lastError === "rate-limited" ? "tunnel-rate-limited" : "no-tunnel" });
-    // One link per tab: asking again for a tab that is still handed over gives the same link, or a new one when the
-    // window that used it is gone.
-    const same = handed();
-    if (same) {
-      const inUse = !!same.opened && (await looking(same.phone)), renewed = !!same.opened && !inUse;
-      if (renewed) { await renew(same); same.base = base0; saveSessions(); }
-      if (!same.opened) same.created = Date.now();
-      if (b.why) same.why = String(b.why).slice(0, 120);
-      return json(res, 200, { id: same.id, link: linkOf(same), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, again: true, inUse, renewed, popup, tailscale: same.base === backup });
-    }
-    const seen = (await browser.targets().catch(() => [])).filter((x) => x.openerId === tab.id).map((x) => x.targetId); // windows opened earlier are not the login's
-    const key = newKey();
-    const k = await K.derive(key);
-    const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, at: b.at || undefined, profile: b.profile, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, opener: popup?.id, site: { url: tab.url, host: new URL(tab.url).host }, auto: got === "rest" });
-    sessions.set(s.id, s);
-    const base = s.base = base0;
-    saveSessions();
-    log(`link made for ${origin(tab.url)}`);
-    return json(res, 200, { id: s.id, link: linkOf(s), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, tailscale: base === backup, saved: got || undefined, popup });
+    return inTurn(tab.id, () => giveLink(res, b, tab));
   }
   if (url.pathname === "/api/wait") {
     const s = sessionOf(url.searchParams.get("id"));
@@ -1308,6 +1339,50 @@ async function api(req, res, url) {
     return json(res, 200, { ok: true });
   }
   return json(res, 404, { error: "not-found" });
+}
+
+async function giveLink(res, b, tab) {
+  const browser = browserOf(b);
+  // A window another page opened: it may close by itself, and that page is where to look then.
+  const all = await browser.targets().catch(() => []), opener = all.find((x) => x.targetId === all.find((y) => y.targetId === tab.id)?.openerId);
+  const popup = opener && { id: opener.targetId, url: opener.url };
+  // First with the login the user chose to keep; a link only for what is left.
+  let mine = null, got = "";
+  const handed = () => [...sessions.values()].find((x) => alive(x) && (x.tab === tab.id || x.back?.includes(tab.id)));
+  if (!b.noSaved && vault.any && !handed()) {
+    mine = { tab: tab.id, at: b.at || undefined, profile: b.profile, seen: [], waiters: [], done: false, site: { url: tab.url } };
+    const job = signIn(mine).catch((e) => (log("sign-in failed: " + e.message), ""));
+    signing.set(tab.id, job);
+    got = await job.finally(() => signing.delete(tab.id));
+    if (got) log(`saved login used for ${origin(mine.site.url || tab.url)}: ${got}`);
+    const now = (await browser.tabs().catch(() => [])).find((x) => x.id === tab.id);
+    if (now) Object.assign(tab, { url: now.url, title: now.title });
+    if (got === "done") { mine.cdp?.close(); return json(res, 200, { status: "done", saved: got, tab: { id: tab.id, url: tab.url, title: tab.title } }); }
+    if (got === "gone") { mine.cdp?.close(); return json(res, 200, { status: popup ? "closed" : "failed", reason: "tab-closed", worked: !!mine.acted, from: popup, at: b.at, tab: { id: tab.id, url: tab.url, title: tab.title } }); }
+    if (!mine.dialog) { mine.cdp?.close(); mine.cdp = null; }
+  }
+  for (let i = 0; tunnel && !tunnel.ready && i < 30 && tunnel.lastError !== "rate-limited"; i++) await sleep(500);
+  const base0 = !tunnel ? `http://127.0.0.1:${phonePort}` : tunnel.ready ? tunnel.url : (await useBackup()) || ((await waitTunnel(tunnel.lastError === "rate-limited" ? 0 : 45000)) ? tunnel.url : null);
+  if (!base0) return json(res, 503, { error: tunnel.lastError === "rate-limited" ? "tunnel-rate-limited" : "no-tunnel" });
+  // One link per tab: asking again for a tab that is still handed over gives the same link, or a new one when the
+  // window that used it is gone.
+  const same = handed();
+  if (same) {
+    const inUse = !!same.opened && (await looking(same.phone)), renewed = !!same.opened && !inUse;
+    if (renewed) { await renew(same); same.base = base0; saveSessions(); }
+    if (!same.opened) same.created = Date.now();
+    if (b.why) same.why = String(b.why).slice(0, 120);
+    return json(res, 200, { id: same.id, link: linkOf(same), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, again: true, inUse, renewed, popup, tailscale: same.base === backup });
+  }
+  const seen = (await browser.targets().catch(() => [])).filter((x) => x.openerId === tab.id).map((x) => x.targetId); // windows opened earlier are not the login's
+  const key = newKey();
+  const k = await K.derive(key);
+  const s = Object.assign(mine || {}, { key, id: k.id, k, tab: tab.id, at: b.at || undefined, profile: b.profile, openUrl: b.open || null, loadedAt: Date.now(), why: String(b.why || "").slice(0, 120), created: Date.now(), opened: 0, last: Date.now(), done: false, waiters: [], seen, opener: popup?.id, site: { url: tab.url, host: new URL(tab.url).host }, auto: got === "rest" });
+  sessions.set(s.id, s);
+  const base = s.base = base0;
+  saveSessions();
+  log(`link made for ${origin(tab.url)}`);
+  return json(res, 200, { id: s.id, link: linkOf(s), tab: { id: tab.id, url: tab.url, title: tab.title }, expiresIn: OPEN_WINDOW / 1000, tailscale: base === backup, saved: got || undefined, popup });
 }
 
 // ---- the phone's server ----------------------------------------------------------------------------------------
@@ -1343,6 +1418,7 @@ const apiServer = createServer((req, res) => {
   if (req.headers.host !== `127.0.0.1:${control.port}`) { res.writeHead(421); return res.end(); }
   api(req, res, url).catch((e) => {
     if (e.message === "NO_CHROME") return json(res, 503, { error: "no-chrome" });
+    if (e.status) return json(res, e.status, { error: e.message });
     log("api error " + e.message);
     try { json(res, 500, { error: "internal" }); } catch {}
   });
@@ -1373,6 +1449,8 @@ async function main() {
   writePrivate(join(DIR, "control.json"), JSON.stringify(control));
   log(`daemon ${VERSION}, phone port ${phonePort} (pid ${process.pid})`);
   if (!process.env.NOD_NO_TUNNEL) {
+    backup = keptBackup(DIR, phonePort); // left open by the run before: used and closed like our own
+    if (!backup) closeBackup(DIR).catch(() => {}); // one that leads to another port helps nobody
     tunnel = new Tunnel(DIR, phonePort, log);
     tunnel.on("ready", moveLinks);
     // Cloudflare is gone while a link is out: move it to the second way in, if there is one.
@@ -1382,11 +1460,18 @@ async function main() {
   setInterval(() => {
     for (const s of sessions.values()) if (!alive(s) && !s.done) finish(s, "expired");
     for (const [id, s] of sessions) if (s.released && Date.now() - s.doneAt > 3600000) { sessions.delete(id); }
-    if (backup && tunnel?.ready && ![...sessions.values()].some((s) => alive(s) && s.base === backup)) { backup = null; closeBackup(DIR).catch(() => {}); }
+    if (backup && tunnel?.ready && Date.now() > closeAt && ![...sessions.values()].some((s) => alive(s) && s.base === backup)) {
+      closeAt = Date.now() + 10 * 60000; // Tailscale may not be up yet after a restart of the computer
+      checked = false;
+      closeBackup(DIR).then((closed) => { if (closed && !checked) backup = null; }).catch(() => {});
+    }
     saveSessions();
   }, 15000).unref();
   // The browser gets its security updates here, while no link is out and no agent has used it for an hour.
-  setInterval(() => { if (![...sessions.values()].some((s) => alive(s) || !s.released) && Date.now() - usedAt > 3600000) browser.update(log).catch((e) => log("browser not updated: " + e.message)); }, 12 * 3600000).unref();
+  const idle = () => !byHand && !signing.size && ![...sessions.values()].some((s) => alive(s) || !s.released) && Date.now() - usedAt > 3600000;
+  setInterval(() => { if (idle()) browser.update(log, idle).catch((e) => log("browser not updated: " + e.message)); }, 12 * 3600000).unref();
+  // nod's own browser could not be had for a moment, and an installed one took its place: back to its own.
+  setInterval(() => { if (idle()) browser.tryAgain(); }, 10 * 60000).unref();
   const bye = () => { tunnel?.stop(); process.exit(0); };
   // One bad request or a page that vanished must not take the whole program down.
   process.on("unhandledRejection", (e) => log("unhandled: " + (e?.message || e)));

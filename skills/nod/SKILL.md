@@ -47,7 +47,7 @@ Run it with `status`. If the file is missing or it says it is not running, insta
 - macOS, Linux: `sh "${CLAUDE_PLUGIN_ROOT}/install.sh"`
 - Windows: `powershell -NoProfile -ExecutionPolicy Bypass -File "${CLAUDE_PLUGIN_ROOT}/install.ps1"`
 
-When there are no open links and `status` shows a version older than 2.8.2, which this skill belongs to, install it again the same way: the program does not come with an update of the plugin.
+When there are no open links and `status` shows a version older than 2.8.3, which this skill belongs to, install it again the same way: the program does not come with an update of the plugin.
 
 It ends with "installed and running". Anything else it prints says the one thing to do: do it, or pass it on to the user in their language. If it says this Claude runs in the cloud, tell them and stop.
 
@@ -114,7 +114,7 @@ An old note that a site refuses nod may be out of date: open the step once and l
 1. **Another browser tool you have** (the Claude app's built-in browser, Claude in Chrome). It may be let in where nod is not. Do everything you can there, typing in what you know included (section 0). If nod reaches a browser of the user (section 6), try the step there with its flag: a nod link works there too. No nod link can show any other browser: for a step left in one, take a code from the user in the chat (never a password), or have them do it in that window if they are at the computer; otherwise go on to 2 and 3.
 2. **Another way the site offers** that you can do: another login method, its other booking page.
 3. **An ordinary link to the page for the user's own phone browser**, with everything the address can hold already filled in (date, time, number of people), and the few taps left, in order. This is not a nod link: you will not see when they are done, so ask them to tell you, then check the result yourself (confirmation page or mail).
-4. **At the computer**: `nod at-computer <url>`, only if they are there. It opens a window of nod's own browser. Run it in the background: it returns when the user has closed the window, and until then nod refuses almost every other command. After "fetch failed" (five minutes) the window is still open.
+4. **At the computer**: `nod at-computer <url>`, only if they are there. It opens a window of nod's own browser. Run it in the background: it returns when the user has closed the window, and until then nod refuses almost every other command. Run again while the window is open, it opens no second one and waits for the first.
 
 Tell the user in one line what refused and which way you took. Do not hand them a step you can still do in another browser.
 

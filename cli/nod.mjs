@@ -87,6 +87,7 @@ const SAY = {
   "cloud": "This Claude runs in the cloud, not on the user's own computer, and the login has to happen in a browser on their computer. Tell the user: open Claude Code on your computer (the desktop app or the terminal), turn on Remote Control there, and ask again from your phone in that session.",
   "in-use": "The user is working in this browser on their phone right now. Wait for nod ask / nod wait to return.",
   "browser": process.platform === "linux" ? "The browser could not be started. Install Google Chrome or Chromium with this computer's package manager, then try again (some Linux systems do not let a downloaded browser run its sandbox)." : "The browser could not be started. Run: nod status",
+  "too-long": "That is too long for one command (100,000 characters at most), so nothing was run. Send it in smaller pieces.",
   "vault-locked": "The saved logins cannot be read (the key in this computer's key store is not available). Links still work. To start over: nod forget --all",
   "no-tab": "That page is not open in the nod browser. Open it there first (nod open <url>), or pass --open <url>.",
   "no-chrome": "The user's Chrome does not answer: it is closed, or it does not have the nod extension yet. Open Chrome on this computer, wait half a minute and try again. For the first setup: nod chrome",
@@ -213,6 +214,7 @@ Then run nod chrome again.`);
     if (/^(shot|run)$/.test(cmd) && !free) { console.log(`usage: nod ${cmd} ${cmd === "shot" ? "<file.jpg>" : "<javascript>"} [--match <text> | --tab <id>]`); process.exit(1); }
     const r = await call("/api/page", { method: "POST", timeout: 90000, body: { at, what: cmd, js: free, match: opt("--match"), tab: opt("--tab") } });
     if (r.code !== 200) return fail(r.data);
+    for (const w of r.data.windows || []) console.error(`(The site opened a window of its own (${w.type}): "${w.text}". It was answered with ${w.ok ? "OK" : "cancel"}.)`);
     if (cmd === "close") return console.log("closed " + r.data.tab.url.split(/[?#]/)[0]);
     if (cmd === "shot") { writeFileSync(free, Buffer.from(r.data.jpeg, "base64")); return console.log("saved " + free); }
     if (r.data.failed) { console.log("the page answered with an error: " + r.data.failed); process.exit(1); }
@@ -222,8 +224,12 @@ Then run nod chrome again.`);
   if (cmd === "at-computer") {
     if (!(await running())) return fail({ error: "NOT_RUNNING" });
     console.log("An ordinary browser window opens on the computer. Ask the user to do the step there and then close that window. Waiting.");
-    const r = await call("/api/by-hand", { method: "POST", body: { url: args[1] }, timeout: 3600000 });
-    if (r.code !== 200) return fail(r.data);
+    for (let wait = false; ; wait = true) { // in short pieces: a request held for minutes is cut off
+      const r = await call("/api/by-hand", { method: "POST", body: { url: args[1], wait, timeout: 60 }, timeout: 90000 });
+      if (r.code !== 200) return fail(r.data);
+      if (!wait && r.data.again) console.log("A window from before is still open, so no second one was opened: this waits for that one.");
+      if (!r.data.open) break;
+    }
     console.log("the window was closed. The logins made there are kept: open the page again (nod open <url>) and look whether it worked.");
     return;
   }

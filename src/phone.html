@@ -182,6 +182,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     "날짜를 골라 주세요": "Choose a date",
     "사이트가 물었어요: “{0}” 브라우저가 ‘확인’으로 넘어갔어요.": "The site asked: “{0}” The browser answered OK.",
     "파일이 너무 커요. 50MB보다 작은 파일을 골라 주세요.": "That file is too big. Choose one under 50 MB.",
+    "파일은 한 번에 20개까지 올릴 수 있어요. 나눠서 올려 주세요.": "You can upload up to 20 files at a time. Send them in smaller groups.",
     "보내는 중에 연결이 끊겼어요. 다시 골라 주세요.": "The connection dropped while sending. Choose the file again.",
     "보내고 있어요 {0}%": "Sending {0}%",
     "글자를 쓰려면 그 칸을 한 번 더 눌러 주세요.": "Tap the field once more to type.",
@@ -644,14 +645,15 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
     const p = $("pick-p"), total = files.reduce((n, f) => n + f.size, 0);
     p.hidden = false;
     if (total > 50 * 1024 * 1024) { p.textContent = T("파일이 너무 커요. 50MB보다 작은 파일을 골라 주세요."); return; }
-    const STEP = 30000;
+    if (files.length > 20) { p.textContent = T("파일은 한 번에 20개까지 올릴 수 있어요. 나눠서 올려 주세요."); return; }
+    const STEP = 30000, line = ws; // all on one connection: the computer starts anew with the next one
     let done = 0;
     for (let i = 0; i < files.length; i++) {
       const u8 = new Uint8Array(await files[i].arrayBuffer());
       for (let o = 0; o === 0 || o < u8.length; o += STEP) {
         const part = u8.subarray(o, o + STEP), end = i === files.length - 1 && o + STEP >= u8.length;
-        while (ws && ws.bufferedAmount > 500000) await new Promise((r) => setTimeout(r, 50));
-        if (!send({ op: "file", i, name: files[i].name, data: btoa(bin(part)), end })) { p.textContent = T("보내는 중에 연결이 끊겼어요. 다시 골라 주세요."); return; }
+        while (ws === line && line?.readyState === 1 && line.bufferedAmount > 500000) await new Promise((r) => setTimeout(r, 50));
+        if (ws !== line || !send({ op: "file", i, name: files[i].name, data: btoa(bin(part)), end })) { p.textContent = T("보내는 중에 연결이 끊겼어요. 다시 골라 주세요."); return; }
         await ws.q;
         done += part.length;
         p.textContent = T("보내고 있어요 {0}%", total ? Math.round(done / total * 100) : 100);
@@ -686,7 +688,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       if (!m.field) { hidden = null; typer.blur(); if (!m.i) hint(current?.padded ? PAD : "글자를 쓸 칸을 먼저 눌러 주세요."); } else if (document.activeElement !== typer) { hidden = spot && { ...spot, numeric: m.numeric }; hint("글자를 쓰려면 그 칸을 한 번 더 눌러 주세요."); } else { typer.inputMode = m.numeric ? "numeric" : "text"; fit(); } return; }
     if (m.t === "busy") { if (live && m.text) { $("screen-alert").textContent = T(m.text); $("screen-alert").classList.add("calm"); $("screen-alert").hidden = false; } return; }
     if (m.t === "ask") {
-      setTimeout(() => { const a = m.prompt ? prompt(m.text, m.value) : confirm(m.text); send({ op: "dialog", ok: m.prompt ? a !== null : a, text: m.prompt ? a : undefined }); }, 50);
+      setTimeout(() => { const a = m.prompt ? prompt(m.text, m.value) : confirm(m.text); send({ op: "dialog", n: m.n, ok: m.prompt ? a !== null : a, text: m.prompt ? a : undefined }); }, 50);
       return;
     }
     if (m.t === "notice") { const a = $("screen-alert"); a.textContent = T(m.text, ...(m.with || [])); a.classList.toggle("calm", !!m.calm); a.hidden = false; return; }

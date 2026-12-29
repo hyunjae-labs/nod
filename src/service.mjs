@@ -43,6 +43,7 @@ export function uninstall({ dir }) {
     tryRun("launchctl", ["bootout", `gui/${process.getuid()}/${LABEL}`]);
     tryRun("launchctl", ["unload", plist]);
     if (existsSync(plist)) unlinkSync(plist);
+    killDaemon(dir); // started without launchd where that refused the job
     return "launchd job removed";
   }
   if (p === "win32") {
@@ -125,8 +126,8 @@ RestartSec=3
 WantedBy=default.target
 `);
     tryRun("systemctl", ["--user", "daemon-reload"]);
-    const r = tryRun("systemctl", ["--user", "enable", "--now", NAME + ".service"]);
-    if (r.ok) return "systemd --user";
+    // restart, not "enable --now": that leaves an older one running as it is.
+    if (tryRun("systemctl", ["--user", "enable", NAME + ".service"]).ok && tryRun("systemctl", ["--user", "restart", NAME + ".service"]).ok) return "systemd --user";
   }
   const auto = join(homedir(), ".config/autostart");
   mkdirSync(auto, { recursive: true });

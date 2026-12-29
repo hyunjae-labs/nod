@@ -78,16 +78,27 @@ const listen = async (id) => {
   for (const [k, f] of frames) if (f.tab === id) drop(k);
   if (on.delete(id) && !over) say({ gone: id });
 };
+// A tab just made is blank until its page comes, and must not look free to the next one: so tabs are taken one after the
+// other. One that hangs does not hold up the rest for long.
+let opening = Promise.resolve();
+const taken = new Set(); // tabs on the way to their page
+const freeTab = async (profile) => {
+  const s = await home(profile), blank = (await s.tabs()).find((t) => t.label && t.url === "about:blank" && !taken.has(t.targetId));
+  const page = blank ? s.page(blank.label) : await s.newPage();
+  const id = (await s.tabs()).find((x) => x.label === page.label).targetId;
+  taken.add(id);
+  pages.set(id, { space: s, page });
+  mine.add(id);
+  return { id, page };
+};
 const DO = {
   list: known,
   async open({ url, profile }) {
-    const s = await home(profile), blank = (await s.tabs()).find((t) => t.label && t.url === "about:blank");
-    const page = blank ? s.page(blank.label) : await s.newPage();
-    const t = (await s.tabs()).find((x) => x.label === page.label);
-    pages.set(t.targetId, { space: s, page });
-    mine.add(t.targetId);
-    await page.cdp("Page.navigate", { url });
-    return { id: t.targetId, url, title: "" };
+    const next = Promise.race([opening, nap(15000)]).then(() => freeTab(profile));
+    opening = next.catch(() => {});
+    const { id, page } = await next;
+    try { await page.cdp("Page.navigate", { url }); } finally { taken.delete(id); }
+    return { id, url, title: "" };
   },
   async adopt(how) {
     const names = new Set((await listTaskSpaces()).filter((s) => s.ownership === "agent").map((s) => s.name));

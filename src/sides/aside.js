@@ -9,7 +9,7 @@ const known = async () => {
 };
 const pageOf = async (id) => {
   if (!mine.has(id)) throw new Error("NO_TAB");
-  if (!pages.has(id)) pages.set(id, attachBrowserTab(id).then((page) => ({ page, files: [] })));
+  if (!pages.has(id)) pages.set(id, attachBrowserTab(id).then((page) => ({ page, files: [] }), (e) => { pages.delete(id); throw e; })); // the next try starts anew
   const p = await pages.get(id); // a promise until it is there
   pages.set(id, p);
   return p;

@@ -4,6 +4,36 @@
 
 What changes for people who use nod, from 2.7.10 on. For earlier versions see the [commits](https://github.com/hyunjae-labs/nod/commits/main).
 
+## [2.8.3] - 2026-12-29
+
+**Files reach the site whole, a late answer counts only for the question you saw, and nothing closes the browser while you are signing in.**
+
+### What was wrong
+
+- When the connection dropped while a photo or file was being sent and you chose it again, the site could get a broken file.
+- If you answered a site's question late, the answer could go to a newer question that you had not seen.
+- The browser's own update could close it in the middle of a login.
+
+### How it is fixed
+
+- A file that is chosen again is sent from its beginning. More than 20 files at once are refused with a message instead of getting lost.
+- Every question has its own number, and an answer to one that is over is ignored.
+- The update looks again after its download whether anybody is using the browser, and waits if so.
+
+### Also fixed
+
+- After "I'm done" the phone stays on that page. Two requests for the same page at the same moment give one link.
+- A saved login is no longer marked wrong because the site is slow.
+- When the internet is not there yet after a start, nod tries again by itself to get what it needs for links and for its own browser.
+- A site's alert during `nod run`, `nod read` or `nod shot` no longer blocks the page; a question is answered with "cancel", and Claude is told. A script that is too long is refused instead of not being run silently.
+- `nod at-computer`, run again, waits for the window that is open instead of disturbing it.
+- Aside and ego lite: several requests while they start, or at the same moment, no longer get in each other's way.
+- Installing over a running nod on Linux starts the new version, and `nod uninstall` on a Mac also ends a nod that runs without launchd.
+
+### How to update
+
+In a terminal, run `claude plugin marketplace update` and then `claude plugin update nod@clauder` (`nod@nod` if you installed it from this repository). The next time Claude uses nod in a new session, it brings the program up to date.
+
 ## [2.8.2] - 2026-12-29
 
 **You now see the site's own page from the start, and typing on it from a computer's keyboard works as it should: Backspace, the arrows, select all.**

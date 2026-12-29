@@ -40,7 +40,8 @@ class Side extends EventEmitter {
     if (!tool) throw new Error("not installed");
     this.server = createServer((q, r) => this.http(q, r));
     await new Promise((ok, no) => { this.server.once("error", no); this.server.listen(0, "127.0.0.1", ok); });
-    this.child = spawn(tool, this.kind === "ego" ? ["nodejs"] : ["mcp"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell: /\.cmd$/.test(tool) });
+    const shell = /\.cmd$/.test(tool); // which cuts a path at its first space
+    this.child = spawn(shell ? `"${tool}"` : tool, this.kind === "ego" ? ["nodejs"] : ["mcp"], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, shell });
     this.said = "";
     const hear = (d) => { this.said = (this.said + d).slice(-2000); };
     this.child.stderr.on("data", hear);
@@ -127,7 +128,9 @@ export class OtherBrowser extends UsersChrome {
   async start() {
     this.usedAt = Date.now();
     if (!this.bridge.server) await (this.opening ||= this.bridge.start());
-    if (!(await this.bridge.answers())) await (this.joining ||= this.join().finally(() => { this.joining = null; }));
+    // A tool that is still starting answers nothing yet, and must not be taken for a dead one.
+    if (this.joining) await this.joining;
+    else if (!(await this.bridge.answers())) await (this.joining ||= this.join().finally(() => { this.joining = null; }));
     return (this.port = this.bridge.address);
   }
   async join() {
@@ -137,6 +140,7 @@ export class OtherBrowser extends UsersChrome {
     try { await side.start(); } catch (e) { side.end(); throw Object.assign(new Error("NO_OTHER"), { kind: this.kind, why: e.message }); }
     this.root = null;
   }
+  async open(...how) { if (this.joining) await this.joining; return super.open(...how); }
   async newTab(url, profile) { return Promise.race([this.bridge.ask("open", { url, profile }), new Promise((_, no) => setTimeout(no, 60000, new Error("NO_NEW_TAB")).unref())]); }
   stop() { this.bridge.ext?.close(); }
 }
