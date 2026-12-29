@@ -10,7 +10,7 @@ import { getHealth, Tunnel, keptBackup, closeBackup } from "../src/tunnel.mjs";
 import { Browser } from "../src/browser.mjs";
 import { OtherBrowser } from "../src/others.mjs";
 
-const read = (f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8");
+const read = (f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const temp = (t, name = "nod-moment-") => { const d = mkdtempSync(join(tmpdir(), name)); t.after(() => rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })); return d; };
 const posix = { skip: process.platform === "win32" && "needs a script that can be run by its name" };
