@@ -36,7 +36,8 @@ const site = createServer((q, r) => {
   seen.add(q.url);
   if (q.url.startsWith("/size?")) size = q.url.slice(6).split("x").map(Number);
   if (q.url.startsWith("/told/")) return r.end(told.get(q.url.slice(5)) || "");
-  r.end(`<!doctype html><meta charset=utf-8><title>시험</title><body>${/inside$/.test(q.url) ? "<h1>받은 메일</h1>" : FORM + (q.url.startsWith("/m") ? POLL : "")}`);
+  if (/^\/w.*inside$/.test(q.url)) { r.write("<!doctype html><meta charset=utf-8><title>시험</title><body><h1>받은 메일</h1>"); return setTimeout(() => r.end("<p>안녕하세요"), 6000); } // takes long to load
+  r.end(`<!doctype html><meta charset=utf-8><title>시험</title><body>${/inside$/.test(q.url) ? "<h1>받은 메일</h1>" : FORM + (/^\/[mw]/.test(q.url) ? POLL : "")}`);
 });
 await new Promise((r) => site.listen(0, "127.0.0.1", r));
 const SITE = `http://127.0.0.1:${site.address().port}`;
@@ -76,7 +77,8 @@ async function phone(link, name, ip) {
     const d = JSON.parse(m.data);
     if (d.t === "nonce") { o.conn = d.n; ws.send(JSON.stringify({ id: k.id, proof: await K.prove(k, d.n) })); return o.send({ op: "hello", device: name.repeat(32) }); }
     if (d.t) return o.got.push(d);
-    o.got.push((await K.open(k, "c", o.conn, m.data)).msg);
+    const { msg } = await K.open(k, "c", o.conn, m.data);
+    if (msg.t !== "pong") o.got.push(msg); // "connected", before the page has been read
   };
   await until(() => o.got.length || o.closed);
   o.out = o.got.some((m) => m.why === "other-phone");
@@ -270,6 +272,25 @@ async function onScreen() {
       check("뒤에 있는 창은 끊겨도 스스로 다시 붙지 않음", (await p.evaluate(() => window.__opened)) === 1);
       await hide(p, false);
       check("그 창으로 돌아오면 바로 다시 이어짐", await until(async () => (await p.evaluate(() => window.__opened)) === 2 && (await p.evaluate(() => window.__ws.readyState)) === 1 && (await p.isVisible("#s-screen")), 8000));
+    }
+    { // back from the app that approved the login: the line is found dead only then, and the next page is still loading
+      const a = await ask("w"), p = await open(a.link);
+      await drawn(p);
+      await p.evaluate(() => { const l = document.getElementById("s-lost"); window.__lost = 0; new MutationObserver(() => { if (!l.hidden) window.__lost++; }).observe(l, { attributes: true }); });
+      await hide(p, true);
+      check("(대조) 다녀오는 사이 다음 화면으로 넘어감", await goesOn(a, "next"));
+      await hide(p, false);
+      await p.evaluate(() => window.__ws.close());
+      check("돌아와서 다시 이어짐", await until(async () => (await p.evaluate(() => window.__opened)) === 2 && (await p.evaluate(() => window.__ws.readyState)) === 1, 8000));
+      await sleep(4500);
+      check("다음 화면이 늦게 떠도 '잠깐 끊겼어요'는 안 보임", (await p.evaluate(() => window.__lost)) === 0);
+    }
+    { // everything stands still right after the line broke, as in a phone that shows another app
+      const a = await ask(), p = await open(a.link);
+      await drawn(p);
+      await p.evaluate(() => { const l = document.getElementById("s-lost"); window.__lost = 0; new MutationObserver(() => { if (!l.hidden) window.__lost++; }).observe(l, { attributes: true }); window.__ws.addEventListener("close", () => setTimeout(() => { const t = Date.now(); while (Date.now() - t < 4000); }, 0)); window.__ws.close(); });
+      await sleep(6000);
+      check("멈췄다 깨어나도 '잠깐 끊겼어요' 없이 이어짐", (await p.evaluate(() => window.__lost)) === 0 && (await p.evaluate(() => window.__ws.readyState)) === 1);
     }
   } finally { await browser.close(); }
 }

@@ -17,7 +17,7 @@ import { Tunnel, openBackup, keptBackup, closeBackup } from "./tunnel.mjs";
 import { Vault, siteOf } from "./vault.mjs";
 import { STATE_JS, FOCUS_JS, SUBMIT_JS, FOCUSED_JS, HIT_JS, PICK_JS, CLEAR_JS, PLACES_JS, LOGIN_JS, AIM_JS, ROOM_JS, KEY_JS } from "./page.mjs";
 
-export const VERSION = "2.8.3";
+export const VERSION = "2.8.4";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.NOD_DIR || join(homedir(), ".nod");
 // Settings given at install (NOD_* names), the same way on every system.
@@ -1089,6 +1089,7 @@ function onPhone(conn) {
       // Which kind of device, and four letters that tell whether it is the same one as before: enough to answer "who was that?".
       log(`phone joined (${origin(s.site?.url)}) from ${conn.kind || "?"}, device ${d.slice(0, 4)}`);
       if (s.done) return push(s, { t: "done", kept: !!s.keep?.on });
+      push(s, { t: "pong" }); // connected: reading a page that is still loading can take seconds
       if (s.dialog) { s.joining = true; return putQuestion(s); } // the page is stopped by its own question
       return sendState(s);
     }

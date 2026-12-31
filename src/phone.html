@@ -276,6 +276,15 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   if (!device && !demo) { device = b64u(crypto.getRandomValues(new Uint8Array(24))); try { localStorage.setItem("hd", device); } catch {} }
   const NEW = "Claude에게 새 링크를 달라고 하세요.";
 
+  // Short blips stay invisible: three seconds of looking at a page without a connection. Counted in steps, because a
+  // phone that comes back from another app runs a late timer at once.
+  const calm = () => { clearInterval(lostTimer); lostTimer = null; };
+  const lostSoon = () => {
+    if (lostTimer || !$("s-lost").hidden) return;
+    let n = 0;
+    lostTimer = setInterval(() => { if (stop || ready) return calm(); if (document.hidden) n = 0; else if (++n >= 6) { calm(); show("s-lost"); } }, 500);
+  };
+
   async function connect() {
     if (stop) return;
     if (!k) { try { k = await derive(keyB64); } catch { return end("이 링크는 끝났어요", "Claude에게 새 링크를 달라고 하세요."); } }
@@ -313,7 +322,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       try { o = await open(k, "c", c.conn, data); } catch { return; }
       if (o.seq <= c.inSeq) return;
       c.inSeq = o.seq;
-      if (!ok) { ok = true; ready = true; retry = 0; clearTimeout(lostTimer); }
+      if (!ok) { ok = true; ready = true; retry = 0; calm(); if (o.msg.t === "pong" && !$("s-lost").hidden) show("s-connect"); } // connected; the page itself may take longer
       onMessage(o.msg);
     }
     c.onmessage = (ev) => { c.inQ = c.inQ.then(() => receive(ev.data)).catch(() => {}); };
@@ -322,9 +331,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
       if (ev.code === 4001) return end("다른 창에서 이어서 하고 있어요", "이 창은 닫아도 돼요.");
       ready = false;
       if (finished) { stop = true; $("done-undo").hidden = true; return; }
-      clearTimeout(lostTimer);
-      if (document.hidden) return; // nobody looks: another window may go on. Coming back to this one connects again
-      lostTimer = setTimeout(() => { if (!stop && !ready) show("s-lost"); }, 1500); // short blips stay invisible
+      if (document.hidden) return calm(); // nobody looks: another window may go on. Coming back to this one connects again
+      lostSoon();
       again = setTimeout(connect, Math.min(4000, 500 * 2 ** retry++));
     };
   }
@@ -333,11 +341,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-o
   function probe() {
     const c = ws;
     if (stop || finished || !c) return;
-    if (c.readyState > 1) { retry = 0; return connect(); }
+    if (c.readyState > 1) { retry = 0; lostSoon(); return connect(); }
     if (c.readyState !== 1 || !c.conn) return;
     const t = Date.now();
     send({ op: "ping" });
-    setTimeout(() => { if (c === ws && !stop && (c.heard || 0) < t) { ws = null; try { c.close(); } catch {} ready = false; retry = 0; connect(); } }, 3000);
+    setTimeout(() => { if (c === ws && !stop && (c.heard || 0) < t) { ws = null; try { c.close(); } catch {} ready = false; retry = 0; lostSoon(); connect(); } }, 3000);
   }
 
   // ---- screens ---------------------------------------------------------------------------------------------

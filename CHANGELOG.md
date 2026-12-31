@@ -4,6 +4,24 @@
 
 What changes for people who use nod, from 2.7.10 on. For earlier versions see the [commits](https://github.com/hyunjae-labs/nod/commits/main).
 
+## [2.8.4] - 2026-12-31
+
+**Coming back from another app no longer shows "disconnected" for a moment.**
+
+### What was wrong
+
+- When you approved a login in another app and came back, the phone could show "Lost connection to your computer" for about two seconds although it was already connected again: it waited for the next page to load before it counted as connected.
+- A phone that had been showing another app could show that screen at once on return, before it had tried to connect.
+
+### How it is fixed
+
+- The computer now says "connected" right away, before it reads the page.
+- The screen appears only after three seconds of looking at the page without a connection. If the computer is really off, it still appears.
+
+### How to update
+
+In a terminal, run `claude plugin marketplace update` and then `claude plugin update nod@clauder` (`nod@nod` if you installed it from this repository). The next time Claude uses nod in a new session, it brings the program up to date.
+
 ## [2.8.3] - 2026-12-29
 
 **Files reach the site whole, a late answer counts only for the question you saw, and nothing closes the browser while you are signing in.**
